@@ -1,0 +1,11 @@
+# Règles communes à tout le code Python du monorepo (services, libs, lake, outils)
+# Lu par : ruff lancé depuis la racine (ruff check <dossier>), le hook pre-commit « ruff » (.pre-commit-config.yaml)
+#   et la CI (.github/workflows/ci.yml : jobs python et lake). Aucun fichier de config ruff par service.
+# Règles : E (pycodestyle), F (pyflakes), I (tri des imports), B (bugbear) ; lignes de 180 caractères au plus.
+# Exclus : les contract_models.py générés depuis contracts/openapi (comparés octet par octet en CI).
+line-length = 180
+target-version = "py311"
+exclude = ["**/contract_models.py"]   # fichiers générés depuis les contrats
+[lint]
+select = ["E", "F", "I", "B"]
+ignore = ["B008"]                     # Depends(...) en valeur par défaut : idiome FastAPI

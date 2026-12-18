@@ -1,0 +1,46 @@
+# observability/prometheus/prometheus.yml : configuration de Prometheus (profil obs, observability/compose.yaml ;
+# observability/prometheus monté en lecture seule sur /etc/prometheus, socket Docker monté pour la découverte).
+# Entrées : métriques /metrics des conteneurs du projet watchstore et de la Pushgateway (jobs batch du lake).
+# Sorties : séries lues par Grafana, par le service Dashboard (service:error_ratio:5m, up) et par rules.yml.
+# Découverte automatique : tout conteneur portant le label prometheus.scrape=true est collecté.
+# Labels optionnels : prometheus.port (défaut 8000), prometheus.path (défaut /metrics).
+# Exception : la Pushgateway a son propre job (honor_labels), en fin de fichier.
+global: { scrape_interval: 5s, evaluation_interval: 5s }   # 5 s : intervalle suggéré par le sujet (rôle admin)
+rule_files: [/etc/prometheus/rules.yml]
+scrape_configs:
+  - job_name: watchstore
+    # 2 s et délai de 1 s : un service gelé est vu en panne en 3 s au plus (cible admin : panne vers alerte < 10 s,
+    # mesurée par make alert-delay). Les services répondent à /metrics en quelques millisecondes.
+    scrape_interval: 2s
+    scrape_timeout: 1s
+    docker_sd_configs: [ { host: unix:///var/run/docker.sock, refresh_interval: 10s } ]
+    relabel_configs:
+      - source_labels: [__meta_docker_container_label_prometheus_scrape]
+        regex: "true"
+        action: keep
+      - source_labels: [__meta_docker_container_label_com_docker_compose_project]
+        regex: watchstore
+        action: keep
+      - source_labels: [__meta_docker_container_label_com_docker_compose_service]
+        regex: pushgateway          # collectée par le job dédié ci-dessous (honor_labels), pas deux fois
+        action: drop
+      - source_labels: [__address__, __meta_docker_container_label_prometheus_port]
+        regex: '([^:]+)(?::\d+)?;(\d+)'
+        replacement: '$1:$2'
+        target_label: __address__
+      - source_labels: [__meta_docker_container_label_prometheus_path]
+        regex: (.+)
+        target_label: __metrics_path__
+      - source_labels: [__meta_docker_container_label_com_docker_compose_service]
+        target_label: service
+      - source_labels: [__meta_docker_container_label_watchstore_language]
+        target_label: language
+
+  # Pushgateway : métriques poussées par les jobs batch du lake (data/lakehouse/jobs/common.py, push_success).
+  # honor_labels: true garde les étiquettes poussées (job="lake-<job>", job_name) au lieu de les renommer
+  # en exported_job / exported_instance. Profil obs, comme Prometheus : nom DNS du service Compose.
+  - job_name: pushgateway
+    honor_labels: true
+    static_configs:
+      - targets: ["pushgateway:9091"]
+        labels: { service: pushgateway }

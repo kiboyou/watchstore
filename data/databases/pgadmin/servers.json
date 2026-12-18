@@ -1,0 +1,13 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "WatchStore",
+      "Group": "WatchStore",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "watchstore",
+      "Username": "postgres",
+      "SSLMode": "prefer"
+    }
+  }
+}

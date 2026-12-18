@@ -1,0 +1,13 @@
+# Projet Python du streaming temps réel WatchStore : PySpark Structured Streaming.
+# Dépendances d'exécution : pyspark 3.5.2, prometheus-client. En production, l'image data/spark fournit tout ;
+# ce fichier sert aux tests et à la CI (ruff check data/spark-streaming && cd data/spark-streaming && pytest -q).
+[project]
+name = "watchstore-spark-streaming"
+version = "1.0.0"
+description = "Jobs temps réel (KPI, alertes, fraude) en PySpark Structured Streaming"
+requires-python = ">=3.8"
+dependencies = ["pyspark==3.5.2", "prometheus-client>=0.20"]
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+[tool.pytest.ini_options]
+pythonpath = [".", "tests"]

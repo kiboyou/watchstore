@@ -1,0 +1,9 @@
+# observability/grafana/provisioning/dashboards/dashboards.yml : fournisseur de tableaux de bord de Grafana (profil obs).
+# Monté avec observability/grafana/provisioning sur /etc/grafana/provisioning (observability/compose.yaml).
+# Charge chaque JSON de /var/lib/grafana/dashboards (= observability/grafana/dashboards, lecture seule) dans le dossier
+# Grafana « WatchStore » : sante-des-services.json et indicateurs-par-role.json.
+# allowUiUpdates : le tableau est modifiable dans l'interface, mais rien n'est réécrit dans le dépôt.
+apiVersion: 1
+providers:
+  - { name: watchstore, folder: WatchStore, type: file, allowUiUpdates: true, options: { path: /var/lib/grafana/dashboards } }
+# Les tableaux sont des fichiers JSON dans observability/grafana/dashboards/ (exportés depuis Grafana, puis commités).

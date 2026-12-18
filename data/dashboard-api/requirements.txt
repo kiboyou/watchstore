@@ -1,0 +1,4 @@
+# Dépendances d'exécution du service Dashboard, installées par services/<service>/Dockerfile (étape 2).
+# La bibliothèque commune libs/python (FastAPI, httpx, asyncpg, JWT, OpenTelemetry, Prometheus) est installée par l'image.
+# Propre à Dashboard : uvicorn (serveur ASGI). httpx et asyncpg viennent de la bibliothèque commune.
+uvicorn[standard]>=0.30,<0.32

@@ -1,0 +1,139 @@
+# Stockage partagé : PostgreSQL, MongoDB, Redis, MinIO. Toujours démarré (aucun profil).
+# Inclus par docker-compose.yml (racine). Variables : .env (versions, ports *_PORT, mots de passe *_PWD).
+# Services : postgres (wal_level=logical pour Debezium, un schéma + rôle svc_<nom> par service via data/databases/postgres/ :
+#   chaque nom de PG_SERVICE_SCHEMAS exige son <NOM>_DB_PWD dans l'environnement, voir le repère new-service-pg-env),
+#   mongo (replica set rs0 initialisé par le healthcheck, change stream pour Debezium, seed dans data/databases/mongo/seed),
+#   redis (volatil : limite de tentatives de connexion d'Auth, jeton de service et disjoncteur du Catalogue PHP), minio (fork « Silo »,
+#   API S3 : lake Delta, checkpoints Spark, sauvegardes), minio-init (buckets MINIO_BUCKETS puis s'arrête),
+#   pgadmin et mongo-express (consoles d'administration dans le navigateur).
+# Volumes nommés : pgdata, mongodata, miniodata, pgadmindata (effacés par make reset).
+# Consommé par : tous les services (DATABASE_URL, Mongo, Redis), Debezium, Spark Streaming, lake, sauvegarde.
+# Logs : pilote Docker fluentd vers Fluent Bit (ancre x-logging, adresse localhost:FLUENT_BIT_PORT).
+x-logging: &logging
+  driver: fluentd
+  options: { fluentd-address: "localhost:${FLUENT_BIT_PORT:-24224}", fluentd-async: "true", tag: "docker.{{.Name}}" }
+
+services:
+  postgres:
+    # Image officielle + pgvector (recherche vectorielle de l'assistant), voir data/databases/postgres/Dockerfile
+    build:
+      context: data/databases/postgres
+      args: { POSTGRES_VERSION: "${POSTGRES_VERSION}" }
+    image: watchstore/postgres:${POSTGRES_VERSION}-pgvector
+    restart: unless-stopped
+    logging: *logging
+    # wal_level=logical : nécessaire à Debezium (lecture des tables outbox)
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_replication_slots=8", "-c", "max_wal_senders=8"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      TZ: ${TZ}
+      PG_SERVICE_SCHEMAS: ${PG_SERVICE_SCHEMAS}
+      ORDERS_DB_PWD: ${ORDERS_DB_PWD}
+      INVENTORY_DB_PWD: ${INVENTORY_DB_PWD}
+      PAYMENTS_DB_PWD: ${PAYMENTS_DB_PWD}
+      AUTH_DB_PWD: ${AUTH_DB_PWD}
+      ANALYTICS_DB_PWD: ${ANALYTICS_DB_PWD}
+      LOGS_DB_PWD: ${LOGS_DB_PWD}
+      SHOP_DB_PWD: ${SHOP_DB_PWD}
+      ASSISTANT_DB_PWD: ${ASSISTANT_DB_PWD}
+      # new-service-pg-env: un <NOM>_DB_PWD par nom de PG_SERVICE_SCHEMAS (lu par l'init) ; scripts/new-service.sh insère au-dessus
+      BACKUP_DB_PWD: ${BACKUP_DB_PWD}
+      CDC_DB_PWD: ${CDC_DB_PWD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./data/databases/postgres/init:/docker-entrypoint-initdb.d:ro   # rôles et schémas (générique)
+      - ./data/databases/postgres/sql:/sql:ro                           # tables de chaque service (exécutées dans l'ordre)
+    ports: ["${BIND_ADDRESS}:${POSTGRES_PORT}:5432"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"], interval: 5s, retries: 20 }
+
+  mongo:
+    image: mongo:${MONGO_VERSION}
+    restart: unless-stopped
+    logging: *logging
+    # Replica set à un nœud (transactions, change stream pour Debezium) ; un keyFile est obligatoire avec l'authentification
+    entrypoint: ["bash", "-c", "head -c 756 /dev/urandom | base64 > /tmp/kf && chmod 400 /tmp/kf && chown 999:999 /tmp/kf && exec docker-entrypoint.sh mongod --replSet rs0 --keyFile /tmp/kf --bind_ip_all --wiredTigerCacheSizeGB 0.25"]
+    # Cache plafonné : par défaut WiredTiger prend la moitié de la RAM de la VM et affame Kafka et Spark
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+      MONGO_CATALOG_PWD: ${MONGO_CATALOG_PWD}
+      MONGO_CDC_PWD: ${MONGO_CDC_PWD}
+      MONGO_BACKUP_PWD: ${MONGO_BACKUP_PWD}
+    volumes:
+      - mongodata:/data/db
+      - ./data/databases/mongo/init:/docker-entrypoint-initdb.d:ro
+      - ./data/databases/mongo/seed:/seed:ro
+    ports: ["${BIND_ADDRESS}:${MONGO_PORT}:27017"]
+    healthcheck:
+      # Initialise le replica set au premier passage, puis vérifie son état
+      test: ["CMD-SHELL", "mongosh -u $$MONGO_INITDB_ROOT_USERNAME -p $$MONGO_INITDB_ROOT_PASSWORD --quiet --eval \"try { rs.status().ok } catch (e) { rs.initiate({_id:'rs0', members:[{_id:0, host:'mongo:27017'}]}).ok }\""]
+      interval: 5s
+      retries: 30
+
+  redis:
+    image: redis:${REDIS_VERSION}
+    restart: unless-stopped
+    logging: *logging
+    command: ["redis-server", "--save", "", "--appendonly", "no"]   # cache et état volatils uniquement
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, retries: 10 }
+
+  minio:
+    image: ${MINIO_IMAGE}
+    restart: unless-stopped
+    logging: *logging
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment: { MINIO_ROOT_USER: "${MINIO_ROOT_USER}", MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD}" }
+    volumes: [miniodata:/data]
+    ports: ["${BIND_ADDRESS}:${MINIO_API_PORT}:9000", "${BIND_ADDRESS}:${MINIO_CONSOLE_PORT}:9001"]
+    healthcheck:
+      # Point de santé HTTP de MinIO : aucun fichier écrit. L'ancien test (mc alias set) réécrivait
+      # /tmp/.mc/config.json toutes les 10 s ; un arrêt brutal de Docker le laissait vide et MinIO restait « unhealthy ».
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  minio-init:          # crée les buckets listés dans MINIO_BUCKETS puis s'arrête
+    image: ${MINIO_MC_IMAGE}
+    logging: *logging
+    depends_on: { minio: { condition: service_healthy } }
+    entrypoint: ["/bin/sh", "/init.sh"]
+    environment: { MINIO_ROOT_USER: "${MINIO_ROOT_USER}", MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD}", MINIO_BUCKETS: "${MINIO_BUCKETS}" }
+    volumes: ["./data/databases/minio/init.sh:/init.sh:ro"]
+
+  # ---------------------------------------------------------------- outils d'administration (navigateur)
+  pgadmin:
+    image: dpage/pgadmin4:${PGADMIN_VERSION}
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD}
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+      PGADMIN_CONFIG_ALLOW_SPECIAL_EMAIL_DOMAINS: "['local']"   # admin@watchstore.local
+    volumes:
+      - pgadmindata:/var/lib/pgadmin
+      - ./data/databases/pgadmin/servers.json:/pgadmin4/servers.json:ro      # serveur « WatchStore » déjà déclaré
+    ports: ["${BIND_ADDRESS}:${PGADMIN_PORT}:80"]
+    depends_on: { postgres: { condition: service_healthy } }
+
+  mongo-express:
+    image: mongo-express:${MONGO_EXPRESS_VERSION}
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      ME_CONFIG_MONGODB_URL: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongo:27017/?authSource=admin&directConnection=true
+      ME_CONFIG_BASICAUTH: "true"
+      ME_CONFIG_BASICAUTH_USERNAME: ${MONGO_EXPRESS_USER}
+      ME_CONFIG_BASICAUTH_PASSWORD: ${MONGO_EXPRESS_PASSWORD}
+    ports: ["${BIND_ADDRESS}:${MONGO_EXPRESS_PORT}:8081"]
+    depends_on: { mongo: { condition: service_healthy } }
+
+volumes:
+  pgadmindata:
+  pgdata:
+  mongodata:
+  miniodata:

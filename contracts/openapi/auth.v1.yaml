@@ -1,0 +1,275 @@
+# Contrat OpenAPI 3.1 du service Auth (services/auth-service, Python FastAPI) : source de vérité, écrit avant le code.
+# Routes : /auth/login, /auth/token (comptes techniques), /auth/refresh, /auth/verify (ForwardAuth de Traefik),
+#          /auth/me, et l'administration /admin/users, /admin/users/{user_id}[/password], /admin/roles,
+#          /admin/clients, /admin/denials (rôle admin).
+# Entrées : identifiants (email + mot de passe, ou client_id + api_key), JWT RS256 en Authorization: Bearer.
+# Sorties : jetons d'accès (15 min) et de rafraîchissement, profils, comptes, rôles, échecs de connexion.
+# Consommé par : services/auth-service/app/schemas/contract_models.py (modèles Pydantic générés par datamodel-codegen, comparés en CI),
+#   ui/console/scripts/gen-api.mjs (types TypeScript src/api/generated/auth.ts), Swagger UI (gateway/compose.yaml,
+#   gateway/swagger/merge_contracts.py), ci/validate_contracts.py (CI et pre-commit).
+# Changement incompatible : créer auth.v2.yaml plutôt que modifier ce fichier.
+openapi: 3.1.0
+info:
+  title: WatchStore Auth API
+  version: 1.0.0
+  description: Authentification des utilisateurs internes (JWT 15 min) et gestion RBAC.
+servers:
+  - url: http://localhost:8080/v1
+paths:
+  /auth/login:
+    post:
+      summary: Connexion par email et mot de passe
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, format: password }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/TokenPair' } } } }
+        '401': { description: Identifiants invalides (message volontairement générique) }
+        '429': { description: 'Trop de tentatives, réessayer plus tard' }
+  /auth/token:
+    post:
+      summary: Jeton court pour un compte technique (client_id + clé d'API)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [client_id, api_key]
+              properties:
+                client_id: { type: string, example: svc-orders }
+                api_key: { type: string }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/TokenPair' } } } }
+        '401': { description: Client inconnu ou clé invalide }
+  /auth/refresh:
+    post:
+      summary: Renouveler le jeton d'accès (le refresh token est à usage unique)
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [refresh_token], properties: { refresh_token: { type: string } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/TokenPair' } } } }
+        '401': { description: 'Refresh token invalide, expiré ou révoqué' }
+  /auth/verify:
+    get:
+      summary: Utilisé par la gateway Traefik (ForwardAuth) pour valider le jeton
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200': { description: 'Jeton valide, en-têtes X-User-Sub et X-User-Roles renvoyés' }
+        '401': { description: 'Jeton absent, invalide ou expiré' }
+  /auth/me:
+    get:
+      summary: Profil et rôles de l'utilisateur courant (le front adapte ses onglets)
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: "Comptes humains : profil complet ; comptes techniques : sub et roles seulement"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sub, roles]
+                properties:
+                  sub: { type: string }
+                  roles: { type: array, items: { $ref: '#/components/schemas/Role' } }
+                  email: { type: string }
+                  display_name: { type: string }
+                  created_at: { type: string, format: date-time }
+                  last_login_at: { type: [string, "null"], format: date-time }
+  /admin/users:
+    get:
+      summary: Tous les comptes internes, leurs rôles et leur activité
+      description: "Rôle : admin uniquement"
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: Comptes actifs d'abord, puis par nom
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    user_id: { type: string, format: uuid }
+                    email: { type: string }
+                    display_name: { type: string }
+                    is_active: { type: boolean }
+                    roles: { type: array, items: { $ref: '#/components/schemas/Role' } }
+                    created_at: { type: string, format: date-time }
+                    last_login_at: { type: [string, "null"], format: date-time }
+                    roles_changed_at: { type: [string, "null"], format: date-time }
+        '403': { description: Réservé à admin }
+    post:
+      summary: Créer un utilisateur interne
+      description: "Rôles : admin (tout rôle) ; logistics seulement pour un compte livreur (roles = [courier])"
+      security: [ { bearerAuth: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, display_name, password, roles]
+              properties:
+                email: { type: string, format: email }
+                display_name: { type: string }
+                password: { type: string, minLength: 12 }
+                roles: { type: array, items: { $ref: '#/components/schemas/Role' } }
+      responses:
+        '201': { description: Créé }
+        '403': { description: "Réservé à admin (logistics : compte livreur seulement)" }
+        '409': { description: "EMAIL_TAKEN : un compte existe déjà avec cet e-mail" }
+        '422': { description: "VALIDATION_FAILED (mot de passe court, rôle inconnu, e-mail ou nom manquant)" }
+  /admin/roles:
+    post:
+      summary: Attribuer ou retirer un rôle
+      description: "Rôle : admin uniquement. Chaque changement est journalisé."
+      security: [ { bearerAuth: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_id, role, action]
+              properties:
+                user_id: { type: string, format: uuid }
+                role: { $ref: '#/components/schemas/Role' }
+                action: { type: string, enum: [grant, revoke] }
+      responses:
+        '200': { description: OK }
+        '403': { description: Réservé à admin }
+        '409': { description: "SELF_LOCKOUT : un admin ne peut pas retirer son propre rôle admin" }
+    get:
+      summary: Rôles, description et nombre de comptes actifs par rôle
+      description: "Rôle : admin uniquement"
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    name: { $ref: '#/components/schemas/Role' }
+                    description: { type: string }
+                    active_members: { type: integer }
+        '403': { description: Réservé à admin }
+  /admin/users/{user_id}:
+    patch:
+      summary: Activer / désactiver un compte ou le renommer
+      description: "Rôle : admin uniquement. Désactiver révoque aussi les sessions (refresh tokens). Journalisé."
+      security: [ { bearerAuth: [] } ]
+      parameters: [ { name: user_id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                is_active: { type: boolean }
+                display_name: { type: string }
+      responses:
+        '200': { description: OK }
+        '404': { description: Utilisateur introuvable }
+        '409': { description: "SELF_LOCKOUT : un admin ne peut pas désactiver son propre compte" }
+    delete:
+      summary: Supprimer définitivement un compte
+      description: "Rôle : admin uniquement. Rôles et sessions supprimés en cascade ; l'action reste dans le journal d'audit."
+      security: [ { bearerAuth: [] } ]
+      parameters: [ { name: user_id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '204': { description: Supprimé }
+        '404': { description: Utilisateur introuvable }
+        '409': { description: "SELF_LOCKOUT : un admin ne peut pas supprimer son propre compte" }
+  /admin/users/{user_id}/password:
+    post:
+      summary: Réinitialiser le mot de passe d'un compte
+      description: "Rôle : admin uniquement. Révoque les sessions en cours. Journalisé."
+      security: [ { bearerAuth: [] } ]
+      parameters: [ { name: user_id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, minLength: 12 }
+      responses:
+        '204': { description: Mot de passe changé }
+        '404': { description: Utilisateur introuvable }
+  /admin/clients:
+    get:
+      summary: Comptes techniques (service à service) et leurs scopes
+      description: "Rôle : admin uniquement. La clé d'API n'est jamais renvoyée."
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    client_id: { type: string }
+                    allowed_scopes: { type: array, items: { type: string } }
+                    is_active: { type: boolean }
+                    created_at: { type: string, format: date-time }
+  /admin/denials:
+    get:
+      summary: Derniers échecs de connexion (401 de /auth/login)
+      description: |
+        Rôle : admin uniquement.
+        Seuls les échecs de connexion (reason bad_credentials) sont écrits dans auth.access_denials. Les refus 401 / 403
+        de la vérification des jetons (tous services) sont dans le journal d'audit du service Logs (GET /audit,
+        action access_denied), pas ici.
+      security: [ { bearerAuth: [] } ]
+      parameters: [ { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } } ]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    occurred_at: { type: string, format: date-time }
+                    user_sub: { type: [string, "null"] }
+                    http_code: { type: integer }
+                    method: { type: string }
+                    path: { type: string }
+                    reason: { type: string }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    Role: { type: string, enum: [admin, catalog_manager, analyst, logistics, courier, service_account] }
+    TokenPair:
+      type: object
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, example: Bearer }
+        expires_in: { type: integer, example: 900 }
+        refresh_token: { type: string }

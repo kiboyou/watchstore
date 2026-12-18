@@ -1,0 +1,17 @@
+# Métadonnées du service Dashboard pour le développement local (pip install -e / uv) et la configuration de pytest.
+# L'image Docker n'utilise PAS ce fichier : elle installe libs/python puis requirements.txt (services/<service>/Dockerfile).
+# watchstore-common est résolu en mode éditable depuis libs/python/watchstore_common ; pytest : mode asyncio auto, pythonpath « . ».
+[project]
+name = "watchstore-dashboard"
+version = "1.0.0"
+description = "Service dashboard WatchStore"
+requires-python = ">=3.12"
+dependencies = ["watchstore-common", "uvicorn[standard]>=0.30"]
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.6"]
+# Dépendances d'exécution : voir requirements.txt (utilisé par l'image Docker).
+[tool.uv.sources]
+watchstore-common = { path = "../../libs/python/watchstore_common", editable = true }
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+pythonpath = ["."]

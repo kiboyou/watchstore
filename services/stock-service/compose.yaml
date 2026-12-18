@@ -1,0 +1,46 @@
+# Service inventory (Python / FastAPI). Créé depuis scripts/templates ; inclus par compose.yaml à la racine.
+# Chemins relatifs à la racine du dépôt (project_directory: . dans l'inclusion).
+# Rôle : construit l'image watchstore/inventory:dev (docker/images/python, SERVICE_DIR=services/stock-service), port 8000.
+# Entrées : variables de .env (INVENTORY_DB_PWD, INVENTORY_RESERVATION_SWEEP_*), clé publique JWT montée depuis secrets/.
+# Sorties : route publique /v1/inventory, /v1/warehouses, /v1/reservations via Traefik (api-chain), /metrics pour
+#   Prometheus, logs vers Fluent Bit. Appelé directement (sans Traefik) par orders et catalog sur http://inventory:8000.
+# Dépendances : postgres (sain) et fluent-bit.
+x-logging: &logging
+  driver: fluentd
+  options: { fluentd-address: "localhost:${FLUENT_BIT_PORT:-24224}", fluentd-async: "true", tag: "docker.{{.Name}}" }
+
+services:
+  inventory:
+    build:
+      context: .
+      dockerfile: services/stock-service/Dockerfile
+      args: { SERVICE_DIR: services/stock-service, PYTHON_VERSION: "${PYTHON_VERSION}", PHP_FRANKENPHP_VERSION: "${PHP_FRANKENPHP_VERSION}" }
+    image: watchstore/inventory:dev
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      fluent-bit: { condition: service_started }
+      postgres: { condition: service_healthy }
+    environment:
+      SERVICE_NAME: inventory
+      LOG_LEVEL: ${LOG_LEVEL}
+      TZ: ${TZ}
+      DATABASE_URL: postgresql://svc_inventory:${INVENTORY_DB_PWD}@postgres:5432/${POSTGRES_DB}
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public.pem
+      OTLP_ENDPOINT: ${OTLP_ENDPOINT}
+      AUTH_URL: ${AUTH_URL}
+      # Libération des réservations expirées (expires_at) : intervalle (0 = désactivée), taille de lot
+      RESERVATION_SWEEP_INTERVAL_S: ${INVENTORY_RESERVATION_SWEEP_INTERVAL_S:-60}
+      RESERVATION_SWEEP_BATCH_SIZE: ${INVENTORY_RESERVATION_SWEEP_BATCH_SIZE:-100}
+    volumes:
+      - ./secrets/jwt_public.pem:/run/secrets/jwt_public.pem:ro
+    labels:
+      watchstore.language: python
+      # Gateway : la route publique et la vérification du jeton (ForwardAuth vers Auth)
+      traefik.enable: "true"
+      traefik.http.routers.inventory.rule: "PathPrefix(`/v1/inventory`) || PathPrefix(`/v1/warehouses`) || PathPrefix(`/v1/reservations`)"
+      traefik.http.routers.inventory.middlewares: api-chain@file
+      traefik.http.services.inventory.loadbalancer.server.port: "8000"
+      # Prometheus découvre le service grâce à ces labels
+      prometheus.scrape: "true"
+      prometheus.port: "8000"

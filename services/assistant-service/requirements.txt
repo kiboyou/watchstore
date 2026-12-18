@@ -1,0 +1,10 @@
+# Dépendances d'exécution de l'assistant de la boutique, installées par services/assistant-service/Dockerfile (étape 2).
+# La bibliothèque commune (libs/python) est installée par l'image. Aucune bibliothèque d'IA : Ollama est appelé en HTTP
+# (httpx) et la recherche vectorielle est faite par PostgreSQL (pgvector, asyncpg) : image légère, démarrage rapide.
+fastapi>=0.115,<0.116
+uvicorn[standard]>=0.30,<0.32
+prometheus-fastapi-instrumentator>=7.0,<8
+pydantic-settings>=2.4,<3
+asyncpg>=0.29,<0.31
+httpx>=0.27,<0.28
+pyjwt[crypto]>=2.9,<3

@@ -1,0 +1,36 @@
+# Règles de qualité (jobs/quality.py) : en zone staging (staging.py) et sur les dimensions (extract_reference.py).
+# Une section par jeu : staging_orders, fact_stock_snapshots (staging inventory), staging_payments, staging_shipments
+# (choisis par DATASETS dans staging.py) et dim_products (extract_reference.py). Chemin lu : conf/quality_rules.yaml,
+# relatif au dossier de travail /opt/lake du conteneur. Les lignes rejetées vont dans quarantine/<entité>.
+# Règles : not_null, range, allowed, unique, referential, freshness (détail dans le docstring de jobs/quality.py).
+# blocking: true (par défaut) => la ligne part en quarantaine avec le nom de la règle.
+# blocking: false => la ligne passe, la violation est comptée (« warned » dans la métrique watchstore_batch_rows).
+# freshness : horodatage antérieur au début de la journée traitée moins max_delay_hours, ou dans le futur.
+# referential : valeur absente de la table de référence (zone curated) ; table absente => règle sautée.
+staging_orders:
+  - { rule: not_null,  columns: [event_id, order_id, event_type, event_time] }
+  - { rule: unique,    columns: [event_id] }
+  - { rule: range,     column: total_cents, min: 0, max: 100000000 }
+  - { rule: allowed,   column: event_type, values: [order_created, order_paid, order_payment_failed, order_cancelled, order_status_changed] }
+  - { rule: not_null,  columns: [customer_key], blocking: false }        # absent sur les événements de statut : signalé seulement
+  - { rule: freshness, column: event_time, max_delay_hours: 24, blocking: false }   # événement rejoué ou très en retard
+fact_stock_snapshots:
+  - { rule: not_null,    columns: [product_id, warehouse_id, on_hand, snapshot_time] }
+  - { rule: range,       column: on_hand, min: 0 }
+  - { rule: range,       column: capacity_units, min: 1 }
+  - { rule: referential, column: warehouse_id, against: dim_warehouses.warehouse_id }   # dim extraite à 00:30, avant le staging
+  - { rule: freshness,   column: snapshot_time, max_delay_hours: 24, blocking: false }
+staging_payments:
+  - { rule: not_null,  columns: [event_id, order_id, amount_cents] }
+  - { rule: range,     column: amount_cents, min: 1 }
+  - { rule: allowed,   column: event_type, values: [payment_captured, payment_refused] }
+  - { rule: freshness, column: event_time, max_delay_hours: 24, blocking: false }
+staging_shipments:
+  - { rule: not_null,  columns: [event_id, order_id, event_type, shipped_at] }
+  - { rule: allowed,   column: event_type, values: [shipment_created] }
+  - { rule: not_null,  columns: [lines], blocking: false }
+  - { rule: freshness, column: shipped_at, max_delay_hours: 24, blocking: false }
+dim_products:
+  - { rule: not_null, columns: [product_id] }
+  - { rule: unique,   columns: [product_id] }
+  - { rule: range,    column: price_cents, min: 1 }

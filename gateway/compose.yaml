@@ -1,0 +1,40 @@
+# Porte d'entrée unique et documentation des contrats. Toujours démarré (aucun profil).
+# traefik : reçoit tout le trafic du navigateur sur GATEWAY_PORT (8080 par défaut, front + API /v1),
+#   découvre les services par leurs labels (socket Docker en lecture seule), configuration dans gateway/traefik/
+#   (traefik.yml statique, dynamic.yml : middlewares rate-limit, jwt-auth ForwardAuth vers auth, api-chain).
+#   Tableau de bord sur TRAEFIK_DASHBOARD_PORT (8085), métriques Prometheus sur le port interne 8082.
+# swagger-ui : image gateway/swagger (fusion « Toutes les API » à la construction) ; contracts/openapi
+#   monté en lecture seule, liste des contrats construite au démarrage par gateway/swagger/contracts-entrypoint.sh.
+# Entrées : requêtes HTTP du navigateur, du générateur de trafic (http://traefik:8080) et des tests e2e.
+# Sorties : requêtes routées vers les conteneurs portant traefik.enable=true (services/*/compose.yaml).
+x-logging: &logging
+  driver: fluentd
+  options: { fluentd-address: "localhost:${FLUENT_BIT_PORT:-24224}", fluentd-async: "true", tag: "docker.{{.Name}}" }
+
+services:
+  traefik:
+    image: traefik:${TRAEFIK_VERSION}
+    restart: unless-stopped
+    logging: *logging
+    command: ["--configFile=/etc/traefik/traefik.yml"]
+    ports: ["${BIND_ADDRESS}:${GATEWAY_PORT}:8080", "${BIND_ADDRESS}:${TRAEFIK_DASHBOARD_PORT}:8081"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro      # découverte des services par leurs labels
+      - ./gateway/traefik:/etc/traefik:ro
+    labels:
+      prometheus.scrape: "true"
+      prometheus.port: "8082"
+
+  swagger-ui:          # « Toutes les API » (fusion de contracts/) puis chaque fichier de contracts/openapi/
+    build:
+      context: .
+      dockerfile: gateway/swagger/Dockerfile
+      args: { SWAGGER_UI_VERSION: "${SWAGGER_UI_VERSION}", PYTHON_VERSION: "${PYTHON_VERSION}" }
+    image: watchstore/swagger-ui:dev
+    restart: unless-stopped
+    logging: *logging
+    entrypoint: ["/bin/sh", "/contracts-entrypoint.sh"]
+    volumes:
+      - ./contracts/openapi:/usr/share/nginx/html/contracts:ro
+      - ./gateway/swagger/contracts-entrypoint.sh:/contracts-entrypoint.sh:ro
+    ports: ["${BIND_ADDRESS}:${SWAGGER_PORT}:8080"]

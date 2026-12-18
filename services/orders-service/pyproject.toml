@@ -1,0 +1,18 @@
+# Métadonnées Python du service orders (orchestrateur de la Saga commande > stock > paiement, commandes et clients).
+# Sert au développement local (uv : dépendance editable vers libs/python/watchstore_common) et à pytest, CI comprise :
+# extras dev (pytest, pytest-asyncio, ruff) et réglages pytest (asyncio_mode=auto, pythonpath=. pour importer app).
+# L'image Docker n'utilise pas ce fichier : elle installe requirements.txt (voir services/<service>/Dockerfile).
+[project]
+name = "watchstore-orders"
+version = "1.0.0"
+description = "Service Commandes : orchestrateur de la Saga commande > stock > paiement"
+requires-python = ">=3.12"
+dependencies = ["watchstore-common", "uvicorn[standard]>=0.30"]
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.6"]
+# Dépendances d'exécution : voir requirements.txt (utilisé par l'image Docker).
+[tool.uv.sources]
+watchstore-common = { path = "../../libs/python/watchstore_common", editable = true }
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+pythonpath = ["."]

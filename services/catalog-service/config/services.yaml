@@ -1,0 +1,81 @@
+# Conteneur d'injection de dépendances du service catalog : autowiring de tout src/ sauf Kernel.php.
+# Entrées (environnement) : CONTRACT_SDL_PATH et ATTRIBUTE_TEMPLATES_PATH (défauts sous /contracts),
+#   SERVICE_NAME, OTLP_ENDPOINT, OTEL_*, MONGO_URI, REDIS_HOST, JWT_PUBLIC_KEY_PATH (fichier lu),
+#   INVENTORY_URL, ORDERS_URL ; LOG_LEVEL est lu par config/packages/monolog.yaml (défaut log_level_default).
+# Sorties : services câblés explicitement :
+#   - une connexion Redis partagée (métriques promphp, disjoncteur Ganesha, cache du jeton de service) ;
+#   - le TracerProvider OpenTelemetry (App\Infra\Tracing) et le registre Prometheus ;
+#   - MongoDB\Client, JwtVerifier, deux ResilientClient (app.client.inventory, app.client.orders) ;
+#   - SchemaFactory et AttributeTemplates avec le chemin de leur fichier de contrat.
+parameters:
+  # Les contrats sont copiés dans l'image sous /contracts (services/catalog-service) : le serveur GraphQL
+  # est construit directement depuis le fichier du contrat (ADR-016).
+  contract_sdl_path: '%env(CONTRACT_SDL_PATH)%'
+  templates_path: '%env(ATTRIBUTE_TEMPLATES_PATH)%'
+  env(CONTRACT_SDL_PATH): '/contracts/graphql/catalog.v1.graphql'
+  env(ATTRIBUTE_TEMPLATES_PATH): '/contracts/catalog/attribute_templates.json'
+  # Traces (App\Infra\Tracing) : OTLP_ENDPOINT est fourni par compose.yaml, le reste est facultatif.
+  env(SERVICE_NAME): 'catalog'
+  env(OTLP_ENDPOINT): ''
+  env(OTEL_EXPORTER_OTLP_TRACES_ENDPOINT): ''
+  env(OTEL_EXPORTER_OTLP_PROTOCOL): 'http/protobuf'
+  env(OTEL_SDK_DISABLED): 'false'
+  # Niveau des logs si LOG_LEVEL est absente ou vide (config/packages/monolog.yaml).
+  log_level_default: 'info'
+
+services:
+  _defaults: { autowire: true, autoconfigure: true }
+  App\:
+    resource: '../src/'
+    exclude: ['../src/Kernel.php']
+
+  WatchStore\Common\JsonLogFormatter:
+    arguments: ['catalog']
+
+  Redis:
+    class: Redis
+    calls: [ [connect, ['%env(REDIS_HOST)%', 6379]] ]
+
+  # Métriques Prometheus dans Redis (même connexion que le circuit breaker et le cache du jeton).
+  # Pas de métriques par défaut (php_info) : elles coûteraient une écriture Redis par requête.
+  Prometheus\Storage\Adapter:
+    class: Prometheus\Storage\Redis
+    factory: ['Prometheus\Storage\Redis', 'fromExistingConnection']
+    arguments: ['@Redis']
+  Prometheus\CollectorRegistry:
+    arguments: ['@Prometheus\Storage\Adapter', false]
+
+  # SDK OpenTelemetry + exportateur OTLP/HTTP vers le collecteur (Jaeger)
+  OpenTelemetry\SDK\Trace\TracerProviderInterface:
+    factory: ['App\Infra\Tracing', 'createTracerProvider']
+    arguments:
+      - '%env(SERVICE_NAME)%'
+      - '%env(OTLP_ENDPOINT)%'
+      - '%env(OTEL_EXPORTER_OTLP_TRACES_ENDPOINT)%'
+      - '%env(OTEL_EXPORTER_OTLP_PROTOCOL)%'
+      - '%env(OTEL_SDK_DISABLED)%'
+
+  MongoDB\Client:
+    arguments: ['%env(MONGO_URI)%']
+
+  WatchStore\Common\JwtVerifier:
+    arguments:
+      $publicKeyPem: '%env(file:JWT_PUBLIC_KEY_PATH)%'
+
+  app.client.inventory:
+    class: WatchStore\Common\ResilientClient
+    arguments: ['inventory', '%env(INVENTORY_URL)%', '@Redis']
+  app.client.orders:
+    class: WatchStore\Common\ResilientClient
+    arguments: ['orders', '%env(ORDERS_URL)%', '@Redis']
+
+  App\Catalog\Resolvers:
+    arguments:
+      $inventory: '@app.client.inventory'
+      $orders: '@app.client.orders'
+
+  App\GraphQL\SchemaFactory:
+    arguments: ['%contract_sdl_path%']
+
+  App\Catalog\AttributeTemplates:
+    arguments: ['%templates_path%']

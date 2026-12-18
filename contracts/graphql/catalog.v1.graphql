@@ -1,0 +1,231 @@
+# =====================================================================
+# API GraphQL du Catalogue WatchStore, version 1 (contract-first)
+# Exposée derrière la gateway sur POST /v1/catalog/graphql
+# Authentification : même JWT que les API REST (Authorization: Bearer).
+# Autorisation : contrôlée sur CHAQUE query et mutation via @auth.
+# Erreurs : extensions.code = UNAUTHENTICATED | FORBIDDEN | NOT_FOUND
+#           | VALIDATION_FAILED | PRODUCT_HAS_ORDERS | VERSION_CONFLICT
+#           | DEPENDENCY_UNAVAILABLE (jeton de service introuvable : service Auth injoignable,
+#             seulement sur les champs qui appellent Stock ou Commandes)
+#
+# Implémenté par services/catalog (PHP, Symfony, FrankenPHP) : ce fichier est copié dans
+# l'image sous /contracts (docker/images/php) et chargé tel quel par
+# src/GraphQL/SchemaFactory.php (chemin : CONTRACT_SDL_PATH dans config/services.yaml) ;
+# aucun type n'est redéclaré en PHP.
+# Données : MongoDB catalog.products ; stock lu auprès du service Stock (REST).
+# Appelants : front (onglet Catalogue), services/orders (productsByIds, prix de la Saga),
+#             tools/traffic-generator (products). Swagger UI l'affiche dans « Toutes les API ».
+# Vérifié en CI : build_schema (tools/ci/validate_contracts.py) et graphql-inspector diff
+# sur les pull requests (rupture de compatibilité). Commentaires « # » uniquement ici.
+# =====================================================================
+
+directive @auth(roles: [Role!]!) on FIELD_DEFINITION
+
+enum Role { ADMIN CATALOG_MANAGER ANALYST LOGISTICS SERVICE_ACCOUNT }
+
+scalar DateTime
+scalar JSON
+
+enum Category { AUTOMATIQUE QUARTZ CONNECTEE BRACELET }
+enum Gender { HOMME FEMME MIXTE }
+enum ProductStatus { ACTIVE INACTIVE }
+enum ImageRole { MAIN DIAL SIDE STRAP LIFESTYLE }
+
+type Money {
+  cents: Int!
+  currency: String!
+  formatted: String!          # "1 290,00 €"
+}
+
+type ProductImage {
+  objectKey: String!
+  role: ImageRole!
+  alt: String
+  # URL présignée MinIO (10 minutes) de l'image d'origine. L'argument width est accepté
+  # pour compatibilité mais n'est pas exploité : aucun redimensionnement côté serveur.
+  url(width: Int = 800): String!
+}
+
+# Les caractéristiques changent selon la catégorie : une union GraphQL
+# permet à l'écran de demander exactement les champs du type concerné.
+type AutomaticAttributes {
+  calibre: String!
+  reserveMarcheH: Int!
+  etancheiteM: Int!
+  diametreMm: Float!
+  materiauBoitier: String!
+  verre: String
+  bracelet: String
+  fondTransparent: Boolean
+  complications: [String!]
+}
+type QuartzAttributes {
+  typePile: String!
+  etancheiteM: Int!
+  diametreMm: Float!
+  materiauBoitier: String!
+  verre: String
+  bracelet: String
+}
+type SmartAttributes {
+  autonomieJours: Int!
+  os: String!
+  capteurs: [String!]!
+  compatibilite: [String!]!
+  etancheiteAtm: Int
+  ecran: String
+  nfc: Boolean
+}
+type StrapAttributes {
+  largeurMm: Int!
+  matiere: String!
+  boucle: String
+  couleur: String
+}
+union ProductAttributes = AutomaticAttributes | QuartzAttributes | SmartAttributes | StrapAttributes
+
+type Promotion {
+  code: String!
+  percent: Int!
+  startsAt: DateTime!
+  endsAt: DateTime!
+}
+
+type StockByWarehouse {
+  warehouseId: String!
+  available: Int!
+}
+
+type Product {
+  productId: ID!
+  sku: String!
+  name: String!
+  brand: String!
+  collectionName: String
+  category: Category!
+  gender: Gender
+  price: Money!
+  currentPrice: Money!          # prix après promotion active éventuelle
+  promotion: Promotion
+  status: ProductStatus!
+  launchDate: DateTime!
+  description: String
+  images: [ProductImage!]!
+  attributes: ProductAttributes!
+  rawAttributes: JSON!          # secours pour un attribut pas encore typé
+  tags: [String!]!
+  "Résolu en appelant l'API REST du service Stock (GET /v1/inventory/{productId}) : un appel par produit et par requête, partagé avec totalAvailable"
+  stock: [StockByWarehouse!]! @auth(roles: [ADMIN, CATALOG_MANAGER, ANALYST, LOGISTICS])
+  totalAvailable: Int!        @auth(roles: [ADMIN, CATALOG_MANAGER, ANALYST, LOGISTICS])
+  version: Int!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type PageInfo { hasNextPage: Boolean!, endCursor: String }
+type ProductEdge { cursor: String!, node: Product! }
+# totalCount : nombre total de produits qui répondent au filtre (toutes pages confondues).
+# cursor / endCursor : opaques, valables seulement avec le tri (sort) qui les a produits ;
+# un curseur illisible ou d'un autre tri donne VALIDATION_FAILED.
+type ProductConnection { edges: [ProductEdge!]!, pageInfo: PageInfo!, totalCount: Int! }
+
+input ProductFilter {
+  category: Category
+  brand: String
+  status: ProductStatus = ACTIVE
+  minPriceCents: Int
+  maxPriceCents: Int
+  search: String                 # utilise l'index texte MongoDB (français)
+}
+
+# NEWEST : les plus récents d'abord (productId décroissant, attribué à la création).
+# RELEVANCE : score de la recherche texte décroissant si filter.search est fourni, sinon comme NEWEST.
+# PRICE_ASC / PRICE_DESC / NAME_ASC : égalités départagées par productId croissant.
+enum ProductSort { RELEVANCE PRICE_ASC PRICE_DESC NEWEST NAME_ASC }
+
+type Query {
+  product(productId: ID!): Product
+    @auth(roles: [ADMIN, CATALOG_MANAGER, ANALYST, LOGISTICS, SERVICE_ACCOUNT])
+  products(filter: ProductFilter, sort: ProductSort = NEWEST, first: Int = 20, after: String): ProductConnection!
+    @auth(roles: [ADMIN, CATALOG_MANAGER, ANALYST, LOGISTICS, SERVICE_ACCOUNT])
+  "Lecture groupée pour le service Commandes (prix au moment de la commande)"
+  productsByIds(productIds: [ID!]!): [Product]!
+    @auth(roles: [ADMIN, SERVICE_ACCOUNT])
+  brands: [String!]!
+    @auth(roles: [ADMIN, CATALOG_MANAGER, ANALYST, LOGISTICS])
+}
+
+input ImageInput { objectKey: String!, role: ImageRole!, alt: String }
+
+input CreateProductInput {
+  sku: String!
+  name: String!
+  brand: String!
+  collectionName: String
+  category: Category!
+  gender: Gender
+  priceCents: Int!
+  launchDate: DateTime!
+  description: String
+  images: [ImageInput!]
+  "Validé contre le gabarit de la catégorie (contracts/catalog/attribute_templates.json)"
+  attributes: JSON!
+  tags: [String!]
+  "Stock initial créé dans le service Stock (une ligne par entrepôt)"
+  initialStock: [InitialStockInput!]
+}
+input InitialStockInput { warehouseId: String!, quantity: Int! }
+
+input UpdateProductInput {
+  name: String
+  description: String
+  priceCents: Int
+  images: [ImageInput!]
+  attributes: JSON
+  tags: [String!]
+  "Version lue : protège contre deux modifications simultanées"
+  expectedVersion: Int!
+}
+
+type ProductPayload { product: Product }
+type DeletePayload { deleted: Boolean!, archivedInstead: Boolean!, product: Product }
+
+"""
+Opération Black Friday : la même promotion est posée sur un ensemble de produits ACTIFS.
+Sélection : category, productIds et/ou launchedBefore (« anciens produits », lancés avant cette date),
+au moins un critère ; les critères fournis se cumulent (ET).
+La promotion remplace celle déjà posée sur les produits concernés ; currentPrice l'applique
+seulement entre startsAt et endsAt.
+"""
+input LaunchBlackFridayInput {
+  code: String = "BLACK_FRIDAY"
+  "Remise en pourcentage, de 1 à 90"
+  percent: Int!
+  startsAt: DateTime!
+  endsAt: DateTime!
+  category: Category
+  productIds: [ID!]
+  launchedBefore: DateTime
+}
+type LaunchBlackFridayPayload {
+  "Nombre de produits auxquels la promotion a été appliquée"
+  affectedCount: Int!
+  promotion: Promotion!
+}
+
+type Mutation {
+  createProduct(input: CreateProductInput!): ProductPayload!
+    @auth(roles: [ADMIN, CATALOG_MANAGER])
+  updateProduct(productId: ID!, input: UpdateProductInput!): ProductPayload!
+    @auth(roles: [ADMIN, CATALOG_MANAGER])
+  archiveProduct(productId: ID!): ProductPayload!
+    @auth(roles: [ADMIN, CATALOG_MANAGER])
+  restoreProduct(productId: ID!): ProductPayload!
+    @auth(roles: [ADMIN, CATALOG_MANAGER])
+  "Supprime seulement si le produit n'a jamais été commandé (vérifié auprès du service Commandes). Sinon erreur PRODUCT_HAS_ORDERS : il faut archiver."
+  deleteProduct(productId: ID!): DeletePayload!
+    @auth(roles: [ADMIN, CATALOG_MANAGER])
+  "Bonus (matrice des droits) : promotion groupée. Erreur VALIDATION_FAILED si la saisie est incohérente."
+  launchBlackFriday(input: LaunchBlackFridayInput!): LaunchBlackFridayPayload!
+    @auth(roles: [ADMIN, CATALOG_MANAGER])
+}

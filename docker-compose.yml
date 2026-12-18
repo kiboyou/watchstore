@@ -1,0 +1,40 @@
+# =====================================================================================
+# WatchStore : point d'entrée unique de Docker Compose (Compose v2.20 ou plus récent).
+#
+# Ce fichier ne contient AUCUN service : il inclut des fichiers plus petits.
+#   docker/compose/*.yaml   les composants partagés (bases, Kafka, observabilité...)
+#   services/*/compose.yaml un fichier par microservice, dans le dossier du service (dont shop, l'API de la boutique)
+#   ui/console/compose.yaml   la console d'exploitation (servie par Traefik sur GATEWAY_PORT)
+#   ui/storefront/compose.yaml la boutique en ligne (Nginx sur STOREFRONT_PORT, /api relayé vers shop, sans Traefik)
+#
+# Ajouter un service : `make new-service NAME=... LANG=python ROUTE=/v1/...`
+# (crée le dossier depuis un modèle et ajoute la ligne d'inclusion ci-dessous).
+#
+# project_directory: .  => tous les chemins relatifs des fichiers inclus partent de la racine
+# env_file: .env        => une seule source de variables pour tout le projet
+# =====================================================================================
+name: watchstore
+
+include:
+  # ---------------------------------------------------------------- composants partagés
+  - { path: data/databases/compose.yaml,          project_directory: ., env_file: .env }   # PostgreSQL, MongoDB, Redis, MinIO
+  - { path: gateway/compose.yaml,       project_directory: ., env_file: .env }   # Traefik, Swagger UI
+  - { path: observability/logging.compose.yaml,       project_directory: ., env_file: .env }   # Fluent Bit, Loki
+  - { path: data/kafka/compose.yaml,     project_directory: ., env_file: .env }   # Kafka, Debezium          (profil stream)
+  - { path: data/spark-streaming/compose.yaml, project_directory: ., env_file: .env }   # Spark Structured Streaming (profil stream)
+  - { path: data/lakehouse/compose.yaml,          project_directory: ., env_file: .env }   # PySpark, cron            (profil lake)
+  - { path: observability/compose.yaml, project_directory: ., env_file: .env }   # Prometheus, Grafana...  (profil obs)
+  - { path: tools/compose.yaml,         project_directory: ., env_file: .env }   # données de démo, générateur (profil demo)
+  # ---------------------------------------------------------------- microservices (un fichier par service)
+  - { path: services/auth-service/compose.yaml,      project_directory: ., env_file: .env }
+  - { path: services/orders-service/compose.yaml,    project_directory: ., env_file: .env }
+  - { path: services/stock-service/compose.yaml, project_directory: ., env_file: .env }
+  - { path: services/payment-service/compose.yaml,  project_directory: ., env_file: .env }
+  - { path: data/dashboard-api/compose.yaml, project_directory: ., env_file: .env }
+  - { path: services/logs-service/compose.yaml,      project_directory: ., env_file: .env }
+  - { path: services/catalog-service/compose.yaml,   project_directory: ., env_file: .env }
+  - { path: ui/console/compose.yaml,           project_directory: ., env_file: .env }
+  - { path: ui/storefront/compose.yaml,         project_directory: ., env_file: .env }
+  - { path: services/shop-service/compose.yaml, project_directory: ., env_file: .env }
+  - { path: services/assistant-service/compose.yaml, project_directory: ., env_file: .env }
+  # new-service: insérer ici (ne pas supprimer ce repère, il est utilisé par scripts/new-service.sh)

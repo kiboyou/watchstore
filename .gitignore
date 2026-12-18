@@ -1,0 +1,35 @@
+# Fichiers jamais versionnés. Règle du dépôt : aucun secret dans git (vérifié par gitleaks en CI et en pre-commit).
+#   .env et ses variantes : valeurs réelles générées par make init (seul .env.example est versionné) ;
+#   secrets/ : clés JWT et connect.properties générés (seul secrets/README.md est versionné) ;
+#   caches et dépendances Python, PHP (vendor/, var/), Node (node_modules/, dist/), IDE, logs ;
+#   sorties générées à l'exécution (docs/lake/out/ : catalog.html écrit par le conteneur lake-batch) ;
+#   outils d'assistance locaux (.claude/, CLAUDE.md, CLAUDE.local.md). Les règles node_modules/ et dist/ couvrent
+#   les deux fronts (ui/console/ et ui/storefront/).
+.env
+.env.*
+!.env.example
+secrets/*
+!secrets/README.md
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+vendor/
+var/
+node_modules/
+dist/
+.idea/
+.vscode/
+*.log
+docs/lake/out/
+
+# Outils d'assistance locaux (jamais versionnés)
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+
+# Documents personnels de soutenance (hors livrable)
+docs/PREPARATION_SOUTENANCE.md
+docs/REFERENCES_COURS.md
+docs/*.pptx

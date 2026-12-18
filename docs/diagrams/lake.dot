@@ -1,0 +1,16 @@
+// Zones du lakehouse (Delta sur MinIO, bucket watchstore-lake) : Kafka (streaming) et extractions batch
+// (PostgreSQL, MongoDB) vers RAW, puis STAGING (typage, dédoublonnage, email remplacé par un code HMAC),
+// QUARANTINE (lignes rejetées, rejeu manuel), CURATED (faits et dimensions) et CONSUMPTION (tables prêtes).
+// Détail des chemins et des règles de passage : docs/lake/zones.md ; code : lake/jobs/.
+// Régénérer l'image :
+//   dot -Tpng -Gdpi=200 docs/diagrams/lake.dot -o docs/diagrams/lake.png
+digraph L { rankdir=LR; fontname="DejaVu Sans"; nodesep=0.3;
+ node [fontname="DejaVu Sans", fontsize=10, shape=box, style="rounded,filled", color="#5B6770"]; edge [arrowsize=0.6, fontname="DejaVu Sans", fontsize=8];
+ k [label="Kafka topics", fillcolor="#7A3B22", fontcolor="white"]; b [label="Extractions batch\n(PostgreSQL, MongoDB)\ncron nocturne", fillcolor="#F2F2F2"];
+ raw [label="RAW\ntel quel + offset\nappend-only", fillcolor="#F6E9E4"];
+ stg [label="STAGING\ntypage, dédoublonnage\nemail > code HMAC", fillcolor="#FFF6DA"];
+ q [label="QUARANTINE\nlignes rejetées\n+ règle violée", fillcolor="#F2D7D5"];
+ cur [label="CURATED\nfaits et dimensions\npartition par date", fillcolor="#EAF2EA"];
+ con [label="CONSUMPTION\nwarehouse_fill_rate,\nventes par marque...", fillcolor="#E8EEF3"];
+ k -> raw [label="streaming"]; b -> raw [label="batch"]; raw -> stg; stg -> q [label="règle bloquante KO", style=dashed]; stg -> cur [label="qualité OK"]; cur -> con; q -> stg [label="rejeu", style=dotted];
+}

@@ -1,0 +1,55 @@
+// Architecture d'ensemble de WatchStore, en 5 couches : 1. sources (site marchand, transporteur simulé),
+// 2. ingestion et streaming (Debezium, Kafka, Spark Structured Streaming, PySpark, Fluent Bit), 3. stockage (PostgreSQL, MongoDB,
+// Redis, Loki, MinIO + Delta Lake), 4. services et API derrière Traefik (Auth, Logs, Catalogue, Commandes, Stock,
+// Paiement, Dashboard), 5. consommateurs (front SolidJS, Grafana, analystes).
+// Flèches : appels de la Saga (prix, réserver/rendre, encaisser), WAL outbox et change stream vers Debezium,
+// upsert des KPI et alertes par Spark Structured Streaming, logs vers Loki et audit vers Kafka.
+// Image générée : architecture.png (versionnée). Régénérer après modification :
+//   dot -Tpng -Gdpi=200 docs/diagrams/architecture.dot -o docs/diagrams/architecture.png
+digraph G {
+  rankdir=TB; newrank=true; nodesep=0.3; ranksep=0.5; fontname="DejaVu Sans";
+  node [fontname="DejaVu Sans", fontsize=10, shape=box, style="rounded,filled", fillcolor="#FFFFFF", color="#5B6770"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#5B6770", arrowsize=0.6];
+
+  subgraph cluster_cons { label="5. Consommateurs"; style="rounded,filled"; fillcolor="#F3EFE6"; color="#C9B88F"; fontsize=11;
+    front [label="Front SolidJS\n5 onglets · TypeScript", fillcolor="#E9F1FB", color="#2E6FD8"]; grafana [label="Grafana"]; bi [label="Analystes\n(zone consumption)"]; }
+
+  subgraph cluster_api { label="4. Services et API (contrats dans contracts/)"; style="rounded,filled"; fillcolor="#E8EEF3"; color="#7D97AD"; fontsize=11;
+    gw [label="Traefik\nJWT (ForwardAuth) · rate limit", fillcolor="#1F3A52", fontcolor="white"];
+    auth [label="Auth (JWT, RBAC)\nPython · FastAPI", fillcolor="#FFF6DA", color="#B08A1E"];
+    logsvc [label="Logs (recherche, audit chaîné)\nPython · FastAPI", fillcolor="#FFF6DA", color="#B08A1E"];
+    cat [label="Catalogue GraphQL\nPHP · Symfony + graphql-php", fillcolor="#EEE7F6", color="#6B4FA0"];
+    orders [label="Commandes (Saga)\nPython · FastAPI", fillcolor="#FFF6DA", color="#B08A1E"];
+    inv [label="Stock\nPython · FastAPI", fillcolor="#FFF6DA", color="#B08A1E"];
+    pay [label="Paiement\nPython · FastAPI", fillcolor="#FFF6DA", color="#B08A1E"];
+    dash [label="Dashboard (SSE)\nPython · FastAPI", fillcolor="#FFF6DA", color="#B08A1E"]; }
+
+  subgraph cluster_store { label="3. Stockage"; style="rounded,filled"; fillcolor="#EAF2EA"; color="#86A886"; fontsize=11;
+    pg [label="PostgreSQL\norders · inventory · payments\nauth · analytics (+ outbox)", shape=cylinder];
+    mongo [label="MongoDB (replica set)\ncatalog.products", shape=cylinder];
+    redis [label="Redis\nétat partagé (PHP, Auth)", shape=cylinder];
+    loki [label="Loki\nlogs (7 jours)", shape=cylinder];
+    lake [label="MinIO + Delta Lake\nraw > staging > curated > consumption", shape=cylinder]; }
+
+  subgraph cluster_stream { label="2. Ingestion et streaming"; style="rounded,filled"; fillcolor="#F6E9E4"; color="#C08A73"; fontsize=11;
+    dbz [label="Debezium (Kafka Connect)\noutbox + change stream"];
+    kafka [label="Kafka\ntopics + DLQ", fillcolor="#7A3B22", fontcolor="white"];
+    sss [label="Spark Structured Streaming · Python\nKPI, alertes, remplissage", fillcolor="#E4F0F6", color="#2C6E8F"];
+    spark [label="PySpark · Python\ningestion raw + batch (cron)", fillcolor="#FFF6DA", color="#B08A1E"]; }
+
+  fb [label="Fluent Bit\ncollecte de TOUS les conteneurs\nnormalise et masque", fillcolor="#EAF2EA", color="#2F6B4F"];
+  fb -> loki; fb -> kafka [label="audit", style=dashed]; kafka -> logsvc [label="audit.v1", style=dashed];
+  subgraph cluster_src { label="1. Sources"; style="rounded,filled"; fillcolor="#F2F2F2"; color="#A0A0A0"; fontsize=11;
+    web [label="Site marchand\nclics, paniers"]; carrier [label="Transporteur\n(simulé)"]; }
+
+  front -> gw; bi -> lake [style=dashed];
+  gw -> auth; gw -> logsvc; gw -> cat; gw -> orders; gw -> inv; gw -> pay; gw -> dash;
+  orders -> cat [label="prix"]; orders -> inv [label="réserver / rendre"]; orders -> pay [label="encaisser"]; cat -> inv [label="stock", style=dashed];
+  orders -> pg; inv -> pg; pay -> pg; auth -> pg; dash -> pg [label="lit analytics"];
+  cat -> mongo; cat -> redis; auth -> redis; logsvc -> loki [label="requêtes sûres"]; logsvc -> pg [label="audit chaîné"];
+  pg -> dbz [label="WAL outbox"]; mongo -> dbz [label="change stream"]; dbz -> kafka;
+  web -> kafka; carrier -> kafka;
+  kafka -> sss; sss -> pg [label="upsert KPI, alertes"]; sss -> kafka [label="alerts.v1", style=dashed];
+  kafka -> spark; spark -> lake; pg -> spark [style=dashed]; mongo -> spark [style=dashed];
+  {rank=same; front; grafana; bi}
+}

@@ -1,0 +1,78 @@
+# Outils : données de démonstration (automatiques au démarrage) et générateur de trafic (profil demo).
+# seed-auth (socle) : python -m app.seed dans l'image d'auth, comptes <rôle>@watchstore.local et comptes techniques.
+# seed-catalog (socle) : mongoimport de data/databases/mongo/seed/02_exemples_produits.json (upsert) puis after_import.js.
+# traffic-generator (profil demo, exige stream) : tools/traffic-generator, commandes via Traefik et clickstream Kafka.
+# backup (profil backup) : conteneur ponctuel de make backup-check (tools/backup/backup_restore.sh,
+#   image tools/backup) : pg_dump (tous les schémas lisibles par backup_ro) + mongodump vers MinIO,
+#   restauration vérifiée par comptages dans des bases jetables restore_check (PostgreSQL et MongoDB).
+x-logging: &logging
+  driver: fluentd
+  options: { fluentd-address: "localhost:${FLUENT_BIT_PORT:-24224}", fluentd-async: "true", tag: "docker.{{.Name}}" }
+
+services:
+  seed-auth:            # comptes de démonstration (un par rôle) et comptes techniques ; idempotent
+    image: watchstore/auth:dev   # construite par le service auth (services/auth-service/compose.yaml) : pas de second build
+    logging: *logging
+    depends_on: { auth: { condition: service_healthy } }
+    entrypoint: ["python", "-m", "app.seed"]
+    environment:
+      DATABASE_URL: postgresql://svc_auth:${AUTH_DB_PWD}@postgres:5432/${POSTGRES_DB}
+      DEMO_PASSWORD: ${DEMO_PASSWORD}
+      SVC_ORDERS_API_KEY: ${SVC_ORDERS_API_KEY}
+      SVC_CATALOG_API_KEY: ${SVC_CATALOG_API_KEY}
+      SVC_WEB_API_KEY: ${SVC_WEB_API_KEY}
+
+  seed-catalog:         # montres d'exemple dans MongoDB ; idempotent (upsert sur product_id)
+    image: mongo:${MONGO_VERSION}
+    logging: *logging
+    depends_on: { mongo: { condition: service_healthy } }
+    entrypoint: ["bash", "-c"]
+    command:
+      - >-
+        mongoimport --uri "mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongo:27017/?authSource=admin&directConnection=true"
+        --db catalog --collection products --mode upsert --upsertFields product_id --jsonArray --file /seed/02_exemples_produits.json
+        && mongosh "mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongo:27017/?authSource=admin&directConnection=true" --quiet --file /seed/after_import.js
+        && echo "catalogue d'exemple importé"
+    volumes: ["./data/databases/mongo/seed:/seed:ro"]
+
+  traffic-generator:    # make demo : clics, paniers et commandes par les vraies API
+    profiles: [demo]
+    build: { context: tools/traffic-generator, args: { PYTHON_VERSION: "${PYTHON_VERSION}" } }
+    image: watchstore/traffic-generator:dev
+    logging: *logging
+    # Démarré trop tôt, la route /v1/auth n'existe pas encore dans Traefik (405 du front) : on attend, et on réessaie
+    restart: on-failure
+    depends_on:
+      auth: { condition: service_healthy }
+      orders: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+    environment:
+      GATEWAY_URL: http://traefik:8080
+      KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP}
+      SVC_WEB_API_KEY: ${SVC_WEB_API_KEY}
+      DEMO_PASSWORD: ${DEMO_PASSWORD}   # make load-test : compte analyst@watchstore.local (API Dashboard)
+      ANALYTICS_DSN: postgresql://backup_ro:${BACKUP_DB_PWD}@postgres:5432/${POSTGRES_DB}
+
+  backup:               # make backup-check : sauvegarde PostgreSQL + MongoDB vers MinIO, puis restauration vérifiée
+    profiles: [backup]  # conteneur ponctuel (docker compose run --rm), script tools/backup/backup_restore.sh
+    build:
+      context: .
+      dockerfile: tools/backup/Dockerfile
+      args: { POSTGRES_VERSION: "${POSTGRES_VERSION}" }
+    image: watchstore/backup:dev
+    logging: *logging
+    depends_on:
+      postgres: { condition: service_healthy }
+      mongo: { condition: service_healthy }
+      minio-init: { condition: service_completed_successfully }
+    environment:
+      TZ: ${TZ}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      BACKUP_DB_PWD: ${BACKUP_DB_PWD}
+      MONGO_BACKUP_PWD: ${MONGO_BACKUP_PWD}
+      MONGO_ROOT_USER: ${MONGO_ROOT_USER}           # restauration de contrôle dans la base jetable restore_check
+      MONGO_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}

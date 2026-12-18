@@ -1,0 +1,6 @@
+# Dépendances d'exécution du service Auth, installées par services/<service>/Dockerfile (étape 2).
+# La bibliothèque commune libs/python (FastAPI, httpx, asyncpg, JWT, OpenTelemetry, Prometheus) est installée par l'image.
+# Propres à Auth : uvicorn (serveur ASGI), bcrypt (mots de passe et clés d'API), redis (limitation des tentatives).
+uvicorn[standard]>=0.30,<0.32
+bcrypt>=4.2,<5
+redis>=5.0,<6

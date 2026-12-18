@@ -1,0 +1,71 @@
+# Assistant de la boutique (chatbot RAG) : service assistant (Python / FastAPI) et Ollama (modèles de langue en local).
+# Créé par make new-service puis complété ; inclus par docker-compose.yml à la racine (project_directory: .).
+# Profil « assistant » (make up-assistant) : hors du socle et de make up-all (RAM : ~0,9 Go en mode rapide).
+# Sans ce profil, la boutique fonctionne normalement : le widget de discussion reste simplement caché.
+# Exposition : aucune route Traefik, aucun port publié ; le Nginx de storefront relaie /api/assistant/ vers
+# http://assistant:8000 (même origine que la boutique, cookie de session compris). Ollama n'est joignable que par
+# le réseau Docker (http://ollama:11434).
+# Données : schéma PostgreSQL assistant (rôle svc_assistant, ASSISTANT_DB_PWD ; table chunks avec pgvector) ;
+# modèles Ollama dans le volume ollamadata (téléchargés une fois au premier démarrage : nomic-embed-text, 0,3 Go ;
+# qwen2.5:1.5b, 1 Go, seulement en mode llm ; conservés par make down, effacés par make reset).
+# Mémoire : Ollama limité à OLLAMA_MEM_LIMIT (1 Go en mode rapide ; 2560m pour ASSISTANT_ANSWER_MODE=llm) ;
+# modèles gardés chargés OLLAMA_KEEP_ALIVE (4 h) et préchauffés : pas de rechargement entre deux questions.
+x-logging: &logging
+  driver: fluentd
+  options: { fluentd-address: "localhost:${FLUENT_BIT_PORT:-24224}", fluentd-async: "true", tag: "docker.{{.Name}}" }
+
+services:
+  assistant:
+    profiles: [assistant]
+    build:
+      context: .
+      dockerfile: services/assistant-service/Dockerfile
+      args: { SERVICE_DIR: services/assistant-service, PYTHON_VERSION: "${PYTHON_VERSION}" }
+    image: watchstore/assistant:dev
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      fluent-bit: { condition: service_started }
+      postgres: { condition: service_healthy }
+      shop: { condition: service_started }
+      ollama: { condition: service_started }
+    environment:
+      SERVICE_NAME: assistant
+      LOG_LEVEL: ${LOG_LEVEL}
+      TZ: ${TZ}
+      DATABASE_URL: postgresql://svc_assistant:${ASSISTANT_DB_PWD}@postgres:5432/${POSTGRES_DB}
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public.pem
+      OTLP_ENDPOINT: ${OTLP_ENDPOINT}
+      SHOP_URL: http://shop:8000
+      OLLAMA_URL: http://ollama:11434
+      CHAT_MODEL: ${ASSISTANT_CHAT_MODEL:-qwen2.5:1.5b}
+      EMBED_MODEL: ${ASSISTANT_EMBED_MODEL:-nomic-embed-text}
+      NUM_CTX: ${ASSISTANT_NUM_CTX:-1024}
+      KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-4h}
+      ANSWER_MODE: ${ASSISTANT_ANSWER_MODE:-extract}   # extract : < 1 s sans modèle de rédaction ; llm : rédigé (lent sur CPU)
+    mem_limit: 256m
+    volumes:
+      - ./secrets/jwt_public.pem:/run/secrets/jwt_public.pem:ro
+    labels:
+      watchstore.language: python
+      prometheus.scrape: "true"
+      prometheus.port: "8000"
+
+  ollama:
+    profiles: [assistant]
+    image: ollama/ollama:${OLLAMA_VERSION:-0.40.21}
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-4h}
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "2"
+      OLLAMA_MAX_QUEUE: "16"
+    mem_limit: ${OLLAMA_MEM_LIMIT:-1024m}
+    volumes:
+      - ollamadata:/root/.ollama
+    labels:
+      watchstore.language: go
+
+volumes:
+  ollamadata:

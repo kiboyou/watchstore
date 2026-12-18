@@ -1,0 +1,73 @@
+# Transport d'événements et temps réel. Profil « stream » : make up-stream
+# kafka (KRaft, un broker, création auto des topics désactivée) ; kafka-init crée les topics de
+#   data/kafka/topics/topics.txt puis s'arrête ; kafka-connect (Debezium) publie les tables outbox PostgreSQL et le
+#   change stream MongoDB ; connect-init enregistre data/kafka/connect/connectors/*.json puis s'arrête.
+# Traitement temps réel (Spark Structured Streaming) : data/spark-streaming/compose.yaml, même profil stream.
+# Secrets : secrets/connect.properties (généré par make init) monté dans kafka-connect.
+# Mémoire : chaque JVM a une taille fixée ici (Kafka, Connect). Sans cela, chacune
+#   prend ses défauts (jusqu'au quart de la RAM de la VM) et la pile complète ne tient plus dans une VM de 10 Go.
+x-logging: &logging
+  driver: fluentd
+  options: { fluentd-address: "localhost:${FLUENT_BIT_PORT:-24224}", fluentd-async: "true", tag: "docker.{{.Name}}" }
+
+services:
+  kafka:
+    profiles: [stream]
+    image: apache/kafka:${KAFKA_VERSION}
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:${KAFKA_EXTERNAL_PORT}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"     # les topics sont déclarés dans data/kafka/topics/topics.txt
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"         # défaut de l'image : 1 Go réservé d'emblée
+    ports: ["${BIND_ADDRESS}:${KAFKA_EXTERNAL_PORT}:29092"]
+    volumes: [kafkadata:/var/lib/kafka/data]
+    healthcheck: { test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null"], interval: 10s, retries: 20 }
+
+  kafka-init:          # crée les topics de data/kafka/topics/topics.txt puis s'arrête
+    profiles: [stream]
+    image: apache/kafka:${KAFKA_VERSION}
+    logging: *logging
+    depends_on: { kafka: { condition: service_healthy } }
+    entrypoint: ["bash", "/kafka/create-topics.sh"]
+    volumes: ["./data/kafka/topics:/kafka:ro"]
+
+  kafka-connect:       # Debezium : outbox PostgreSQL et change stream MongoDB vers Kafka
+    profiles: [stream]
+    image: quay.io/debezium/connect:${DEBEZIUM_VERSION}
+    restart: unless-stopped
+    logging: *logging
+    depends_on: { kafka: { condition: service_healthy }, postgres: { condition: service_healthy }, mongo: { condition: service_healthy } }
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: watchstore-connect
+      CONFIG_STORAGE_TOPIC: _connect_configs
+      OFFSET_STORAGE_TOPIC: _connect_offsets
+      STATUS_STORAGE_TOPIC: _connect_status
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_CONFIG_PROVIDERS: file
+      CONNECT_CONFIG_PROVIDERS_FILE_CLASS: org.apache.kafka.common.config.provider.FileConfigProvider
+      HEAP_OPTS: "-Xms128m -Xmx512m"               # défaut de l'image Debezium : jusqu'à 2 Go
+    volumes: ["./secrets/connect.properties:/run/secrets/connect.properties:ro"]
+
+  connect-init:        # enregistre chaque fichier JSON de data/kafka/connect/connectors puis s'arrête
+    profiles: [stream]
+    image: curlimages/curl:8.10.1
+    logging: *logging
+    depends_on: [kafka-connect]
+    entrypoint: ["sh", "/kc/register.sh"]
+    volumes: ["./data/kafka/connect:/kc:ro"]
+
+volumes:
+  kafkadata:

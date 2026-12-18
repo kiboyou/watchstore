@@ -1,0 +1,3 @@
+# Faux positifs de gitleaks (empreinte commit:fichier:règle:ligne), lus par le hook pre-commit et le job CI.
+# Phrase de documentation (« réponses de l'API, Prometheus/Grafana… ») prise pour une clé d'API ; reformulée depuis.
+546313ed63df805ee8d59ec548ffd2372b448316:tools/chaos/README.md:generic-api-key:31

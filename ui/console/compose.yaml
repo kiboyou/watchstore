@@ -1,0 +1,35 @@
+# Front SolidJS servi par Nginx, derrière la gateway (route par défaut, priorité la plus basse).
+# Inclus par le compose.yaml racine (project_directory: .) : le contexte de build « . » est la RACINE du dépôt,
+# car l'image a besoin de contracts/ pour générer les types (ui/console/Dockerfile). Profil : socle (make up).
+# Exposition : uniquement via Traefik, routeur `frontend` sur PathPrefix(`/`) priorité 1, port 80 du conteneur ;
+# les préfixes /v1/... plus précis partent vers les services. Aucun port publié sur l'hôte.
+# Variables *_PORT : injectées dans le gabarit nginx.conf pour produire /tools.json (ports des consoles, page Outils).
+# Logs : driver fluentd vers Fluent Bit (FLUENT_BIT_PORT), puis Loki.
+x-logging: &logging
+  driver: fluentd
+  options: { fluentd-address: "localhost:${FLUENT_BIT_PORT:-24224}", fluentd-async: "true", tag: "docker.{{.Name}}" }
+
+services:
+  frontend:
+    build:
+      context: .
+      dockerfile: ui/console/Dockerfile
+      args: { NODE_VERSION: "${NODE_VERSION}", NGINX_VERSION: "${NGINX_VERSION}" }
+    image: watchstore/frontend:dev
+    restart: unless-stopped
+    logging: *logging
+    environment:   # ports des consoles, servis au front par /tools.json (page Outils)
+      SWAGGER_PORT: ${SWAGGER_PORT}
+      PGADMIN_PORT: ${PGADMIN_PORT}
+      MONGO_EXPRESS_PORT: ${MONGO_EXPRESS_PORT}
+      MINIO_CONSOLE_PORT: ${MINIO_CONSOLE_PORT}
+      TRAEFIK_DASHBOARD_PORT: ${TRAEFIK_DASHBOARD_PORT}
+      GRAFANA_PORT: ${GRAFANA_PORT}
+      JAEGER_PORT: ${JAEGER_PORT}
+      SPARK_UI_PORT: ${SPARK_UI_PORT:-4040}
+    labels:
+      watchstore.language: typescript
+      traefik.enable: "true"
+      traefik.http.routers.frontend.rule: "PathPrefix(`/`)"
+      traefik.http.routers.frontend.priority: "1"
+      traefik.http.services.frontend.loadbalancer.server.port: "80"

@@ -1,0 +1,164 @@
+# Contrat OpenAPI 3.1 du service Dashboard (data/dashboard-api, Python FastAPI), lecture seule.
+# Routes : /dashboard/summary, /dashboard/orders-hourly, /dashboard/alerts, /dashboard/alerts/stream (Server-Sent Events),
+#          /logistics/warehouses/fill-rate, /platform/pipeline et /platform/health (rôle admin),
+#          /fraud/customers/{customer_id} (route interne, non publiée par Traefik : appelée par services/shop-service, scope fraud:read).
+# Données : schéma PostgreSQL analytics (kpi_windows, alerts, warehouse_fill) écrit par les jobs Spark Structured Streaming
+#           (data/spark-streaming/), plus Prometheus, Kafka Connect et le driver Spark Streaming pour /platform/*. Rien n'est écrit par ce service.
+# Consommé par : ui/console/scripts/gen-api.mjs (types src/api/generated/dashboard.ts), Swagger UI, ci/validate_contracts.py.
+# Pas de data/dashboard-api/app/schemas/contract_models.py : tous les schémas sont déclarés en ligne (aucun components/schemas),
+# datamodel-codegen ne trouve donc aucun modèle et `make gen` comme la CI passent ce service. Ajouter un schéma sous
+# components/schemas imposerait de générer ce fichier (`make gen`).
+openapi: 3.1.0
+info:
+  title: WatchStore Dashboard API
+  version: 1.0.0
+  description: |
+    Lecture des résultats calculés par les jobs Spark Structured Streaming (data/spark-streaming/, schéma analytics)
+    et par le lakehouse (zone consumption). Aucune valeur n'est écrite à la main.
+servers:
+  - url: http://localhost:8080/v1
+security:
+  - bearerAuth: []
+paths:
+  /dashboard/summary:
+    get:
+      summary: Chiffres du jour (commandes, CA, panier moyen, taux de rupture)
+      description: "Rôles : admin, catalog_manager, analyst, logistics"
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  day: { type: string, format: date }
+                  orders_count: { type: integer }
+                  revenue_cents: { type: integer }
+                  avg_basket_cents: { type: integer }
+                  payment_failures: { type: integer }
+                  stockout_rate: { type: number }
+                  data_freshness_seconds: { type: [integer, "null"], description: 'âge du dernier calcul Spark (computed_at), affiché à l''écran' }
+                  previous:
+                    description: Hier, de minuit à la même heure qu'aujourd'hui (comparaison à période égale)
+                    type: object
+                    properties:
+                      orders_count: { type: integer }
+                      revenue_cents: { type: integer }
+                      avg_basket_cents: { type: integer }
+                      payment_failures: { type: integer }
+  /dashboard/orders-hourly:
+    get:
+      summary: Commandes, CA et refus de paiement heure par heure (graphique)
+      parameters:
+        - { name: day_offset, in: query, description: "0 = aujourd'hui, 1 = hier (30 au plus)", schema: { type: integer, minimum: 0, maximum: 30, default: 0 } }
+      responses:
+        '200':
+          description: Une ligne par heure ayant des données
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    hour: { type: string, format: date-time }
+                    orders: { type: integer }
+                    revenue_cents: { type: integer }
+                    payment_failures: { type: integer }
+  /dashboard/alerts:
+    get:
+      summary: Alertes en direct (rupture proche, échec de paiement, pic, panier abandonné, saturation)
+      parameters:
+        - { name: since, in: query, schema: { type: string, format: date-time } }
+      responses:
+        '200': { description: OK }
+  /dashboard/alerts/stream:
+    get:
+      summary: Flux Server-Sent Events des nouvelles alertes (affichage en direct sans recharger)
+      responses:
+        '200': { description: text/event-stream }
+  /fraud/customers/{customer_id}:
+    get:
+      summary: État de fraude d'un client (alertes fraud_* du job Spark fraud_detection)
+      description: |
+        Rôles : admin, ou service_account avec le scope fraud:read (compte svc-web de la boutique, services/shop-service).
+        Route interne : non publiée par Traefik, appelée directement sur http://dashboard:8000/v1/fraud/customers/{id}.
+        Lit les alertes analytics.alerts dont subject_id = customer_id et alert_type commence par fraud_, détectées
+        depuis moins de FRAUD_BLOCK_MINUTES minutes (30 par défaut). blocked = au moins une alerte critical parmi
+        elles ; la boutique refuse alors le paiement (403 PAYMENT_BLOCKED) sans appeler la Saga.
+      parameters:
+        - { name: customer_id, in: path, required: true, description: "identifiant client du service Orders", schema: { type: string } }
+      responses:
+        '200':
+          description: OK (un client sans alerte renvoie blocked false et une liste vide)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [customer_id, blocked, blocked_until, alerts]
+                properties:
+                  customer_id: { type: string }
+                  blocked: { type: boolean }
+                  blocked_until: { type: [string, "null"], format: date-time, description: "dernière alerte critique + FRAUD_BLOCK_MINUTES ; null si non bloqué" }
+                  alerts:
+                    type: array
+                    description: 20 au plus, les plus récentes d'abord
+                    items:
+                      type: object
+                      properties:
+                        alert_type: { type: string, enum: [fraud_repeated_refusals, fraud_multiple_cards, fraud_abnormal_amount, fraud_order_burst] }
+                        severity: { type: string, enum: [info, warning, critical] }
+                        message: { type: string }
+                        detected_at: { type: string, format: date-time }
+        '401': { description: Jeton absent ou invalide }
+        '403': { description: "Rôle non autorisé, ou compte technique sans le scope fraud:read" }
+  /logistics/warehouses/fill-rate:
+    get:
+      summary: Taux de remplissage par entrepôt (onglet Logistique, zone consumption)
+      description: "Rôles : admin, analyst, logistics"
+      responses:
+        '200': { description: OK }
+  /platform/pipeline:
+    get:
+      summary: "Instantané de toute la chaîne de données (écran Flux) : services, topics Kafka, consommateurs, connecteurs Debezium, requêtes Spark Streaming, jobs du lake"
+      description: "Rôle : admin. Chaque source est interrogée en parallèle ; une source injoignable est listée dans unavailable au lieu de faire échouer la réponse."
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  services: { type: array, items: { type: object, properties: { service: { type: string }, language: { type: [string, "null"] }, up: { type: boolean }, rps: { type: number }, error_ratio: { type: number } } } }
+                  topics: { type: array, items: { type: object, properties: { topic: { type: string }, messages: { type: integer }, per_second: { type: number } } } }
+                  consumers: { type: array, items: { type: object, properties: { group: { type: string }, topic: { type: string }, lag: { type: integer } } } }
+                  connectors: { type: array, items: { type: object, properties: { name: { type: string }, state: { type: string }, tasks: { type: array, items: { type: string } }, type: { type: string } } } }
+                  streaming: { type: array, items: { type: object, properties: { name: { type: string }, topic: { type: [string, "null"] }, state: { type: string }, started: { type: integer }, batches: { type: integer }, last_batch: { type: [integer, "null"] }, input_rows_per_second: { type: number }, processed_rows_per_second: { type: number }, batch_duration_ms: { type: [integer, "null"] } } } }
+                  lake: { type: array, items: { type: object, properties: { job: { type: string }, schedule: { type: string }, script: { type: [string, "null"] }, last_success: { type: [number, "null"] }, rows: { type: object, additionalProperties: { type: integer } } } } }
+                  unavailable: { type: array, items: { type: string } }
+  /platform/health:
+    get:
+      summary: Statut OK ou dégradé de chaque service (onglet Observabilité, lu depuis Prometheus)
+      description: "Rôle : admin"
+      responses:
+        '200':
+          description: Une entrée par cible Prometheus, triée par service
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [target, job, service, status]
+                  properties:
+                    target: { type: string, description: "adresse scrappée (ip:port)" }
+                    job: { type: string }
+                    service: { type: string, description: "nom du service Compose (label Docker)" }
+                    language: { type: [string, "null"] }
+                    status: { type: string, enum: [ok, degraded] }
+        '503': { description: "Prometheus indisponible (profil obs arrêté)" }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }

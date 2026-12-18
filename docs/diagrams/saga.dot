@@ -1,0 +1,23 @@
+// Saga de création de commande orchestrée par Orders (ADR-012, services/orders/app/saga.py) :
+// prix au Catalogue (GraphQL productsByIds), transaction locale pending + outbox, réservation du stock
+// (tout ou rien), paiement, puis confirmation (paid) ou compensation (release, payment_failed) ;
+// cas stock insuffisant (409, cancelled) et dépendance injoignable (503, disjoncteur, réconciliation).
+// Version détaillée en sequenceDiagram : docs/FLUX.md, section 6.
+// Régénérer l'image :
+//   dot -Tpng -Gdpi=200 docs/diagrams/saga.dot -o docs/diagrams/saga.png
+digraph S {
+  rankdir=TB; fontname="DejaVu Sans"; nodesep=0.4; ranksep=0.35;
+  node [fontname="DejaVu Sans", fontsize=10, shape=box, style="rounded,filled", fillcolor="#E8EEF3", color="#1F3A52"];
+  edge [fontname="DejaVu Sans", fontsize=9, arrowsize=0.6];
+  s0 [label="POST /v1/orders + Idempotency-Key", fillcolor="#1F3A52", fontcolor="white"];
+  s1 [label="1. Lire les prix : Catalogue GraphQL productsByIds\n(timeout + retry + circuit breaker)"];
+  s2 [label="2. Transaction locale : orders + order_lines\nstatut pending + outbox order_created"];
+  s3 [label="3. Réserver le stock : POST /v1/reservations\n(tout ou rien, idempotent)"];
+  s4 [label="4. Encaisser : POST /v1/payments"];
+  ok [label="5a. Confirmer la réservation\nstatut paid + outbox order_paid", fillcolor="#EAF2EA", color="#2F6B4F"];
+  ko [label="5b. Compensation : release de la réservation\nstatut payment_failed + outbox", fillcolor="#F6E9E4", color="#7A3B22"];
+  st [label="Stock insuffisant : statut cancelled\n(rien à compenser)", fillcolor="#F2F2F2"];
+  cb [label="Stock ou Paiement injoignable (breaker ouvert) :\n503, réservation libérée si elle existe,\nreprise par le job de réconciliation", fillcolor="#FFF6DA", color="#B08A1E"];
+  s0 -> s1 -> s2 -> s3; s3 -> s4 [label="réservé"]; s3 -> st [label="409"]; s4 -> ok [label="capturé"]; s4 -> ko [label="refusé (402)"];
+  s3 -> cb [style=dashed]; s4 -> cb [style=dashed];
+}

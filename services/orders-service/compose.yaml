@@ -1,0 +1,53 @@
+# Service orders (Python / FastAPI). Créé depuis scripts/templates ; inclus par compose.yaml à la racine.
+# Chemins relatifs à la racine du dépôt (project_directory: . dans l'inclusion).
+# Rôle : construit l'image watchstore/orders:dev (docker/images/python, SERVICE_DIR=services/orders-service) et la lance sur le port 8000.
+# Entrées : variables de .env (mot de passe ORDERS_DB_PWD, clé SVC_ORDERS_API_KEY, URL internes, ORDERS_RECONCILE_*),
+#   clé publique JWT montée en lecture seule depuis secrets/.
+# Sorties : route publique /v1/orders, /v1/order-lines, /v1/customers via Traefik (middleware api-chain : rate limit + ForwardAuth),
+#   métriques /metrics découvertes par Prometheus (labels), logs vers Fluent Bit (pilote fluentd).
+# Dépendances : postgres (sain) et fluent-bit ; à l'exécution, auth, catalog, inventory et payments (appels directs :8000).
+x-logging: &logging
+  driver: fluentd
+  options: { fluentd-address: "localhost:${FLUENT_BIT_PORT:-24224}", fluentd-async: "true", tag: "docker.{{.Name}}" }
+
+services:
+  orders:
+    build:
+      context: .
+      dockerfile: services/orders-service/Dockerfile
+      args: { SERVICE_DIR: services/orders-service, PYTHON_VERSION: "${PYTHON_VERSION}", PHP_FRANKENPHP_VERSION: "${PHP_FRANKENPHP_VERSION}" }
+    image: watchstore/orders:dev
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      fluent-bit: { condition: service_started }
+      postgres: { condition: service_healthy }
+    environment:
+      SERVICE_NAME: orders
+      LOG_LEVEL: ${LOG_LEVEL}
+      TZ: ${TZ}
+      DATABASE_URL: postgresql://svc_orders:${ORDERS_DB_PWD}@postgres:5432/${POSTGRES_DB}
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public.pem
+      OTLP_ENDPOINT: ${OTLP_ENDPOINT}
+      AUTH_URL: ${AUTH_URL}
+      SVC_CLIENT_ID: svc-orders
+      SVC_API_KEY: ${SVC_ORDERS_API_KEY}
+      CATALOG_URL: ${CATALOG_URL}
+      INVENTORY_URL: ${INVENTORY_URL}
+      PAYMENTS_URL: ${PAYMENTS_URL}
+      # Réconciliation (ADR-012) : intervalle (0 = désactivée), âge minimal d'une commande pending (< TTL réservation 15 min), lot
+      RECONCILE_INTERVAL_S: ${ORDERS_RECONCILE_INTERVAL_S:-60}
+      RECONCILE_PENDING_AFTER_S: ${ORDERS_RECONCILE_PENDING_AFTER_S:-120}
+      RECONCILE_BATCH_SIZE: ${ORDERS_RECONCILE_BATCH_SIZE:-50}
+    volumes:
+      - ./secrets/jwt_public.pem:/run/secrets/jwt_public.pem:ro
+    labels:
+      watchstore.language: python
+      # Gateway : la route publique et la vérification du jeton (ForwardAuth vers Auth)
+      traefik.enable: "true"
+      traefik.http.routers.orders.rule: "PathPrefix(`/v1/orders`) || PathPrefix(`/v1/order-lines`) || PathPrefix(`/v1/customers`) || PathPrefix(`/v1/couriers`) || PathPrefix(`/v1/deliveries`)"
+      traefik.http.routers.orders.middlewares: api-chain@file
+      traefik.http.services.orders.loadbalancer.server.port: "8000"
+      # Prometheus découvre le service grâce à ces labels
+      prometheus.scrape: "true"
+      prometheus.port: "8000"

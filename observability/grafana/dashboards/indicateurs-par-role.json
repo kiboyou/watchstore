@@ -1,0 +1,435 @@
+{
+  "title": "WatchStore · Indicateurs par rôle",
+  "uid": "watchstore-roles",
+  "schemaVersion": 39,
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "refresh": "10s",
+  "description": "Au moins deux indicateurs par rôle, comme le demande le sujet (dossier technique, section 6.6). Cibles reprises du sujet ; valeurs à mesurer.",
+  "panels": [
+    {
+      "type": "row",
+      "title": "admin (exploitation) : cibles du sujet, lag < 1 000, erreurs < 1 %",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "panels": [],
+      "id": 1
+    },
+    {
+      "type": "timeseries",
+      "title": "Statut par service (1 = OK)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 1
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=\"watchstore\"}",
+          "legendFormat": "{{service}}"
+        }
+      ],
+      "id": 2
+    },
+    {
+      "type": "timeseries",
+      "title": "Lag Kafka par groupe (messages)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 1
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (consumergroup) (kafka_consumergroup_lag)",
+          "legendFormat": "{{consumergroup}}"
+        }
+      ],
+      "id": 3
+    },
+    {
+      "type": "timeseries",
+      "title": "Taux d'erreur 5xx par service",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "service:error_ratio:5m",
+          "legendFormat": "{{service}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "id": 4
+    },
+    {
+      "type": "timeseries",
+      "title": "État des circuit breakers (0 fermé, 1 demi-ouvert, 2 ouvert)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "circuit_breaker_state",
+          "legendFormat": "{{target}}"
+        }
+      ],
+      "id": 5
+    },
+    {
+      "type": "row",
+      "title": "service_account (paiement, antifraude) : écart de comptage = 0, reprise < 30 s",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 15
+      },
+      "panels": [],
+      "id": 6
+    },
+    {
+      "type": "timeseries",
+      "title": "Durée du dernier micro-lot Spark Streaming, checkpoint compris (s)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "watchstore_streaming_batch_duration_seconds",
+          "legendFormat": "{{query}}"
+        }
+      ],
+      "id": 7
+    },
+    {
+      "type": "timeseries",
+      "title": "Échecs de paiement par minute (calculés par Spark Streaming)",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-analytics"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT window_start AS time, value AS echecs FROM analytics.kpi_windows WHERE metric = 'payment_failures' AND $__timeFilter(window_start) ORDER BY 1"
+        }
+      ],
+      "id": 8
+    },
+    {
+      "type": "row",
+      "title": "logistics (entrepôts) : alerte au-dessus de 90 %",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 23
+      },
+      "panels": [],
+      "id": 9
+    },
+    {
+      "type": "table",
+      "title": "Taux de remplissage par entrepôt (%)",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-analytics"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT DISTINCT ON (warehouse_id) warehouse_id, fill_pct, status, window_start FROM analytics.warehouse_fill ORDER BY warehouse_id, window_start DESC"
+        }
+      ],
+      "id": 10
+    },
+    {
+      "type": "table",
+      "title": "Alertes de rupture et de saturation",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-analytics"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 24
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT detected_at AS time, alert_type, severity, subject_id, message FROM analytics.alerts WHERE alert_type IN ('low_stock','warehouse_saturation') AND $__timeFilter(detected_at) ORDER BY detected_at DESC LIMIT 50"
+        }
+      ],
+      "id": 11,
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Aucune alerte sur la période"
+        }
+      }
+    },
+    {
+      "type": "row",
+      "title": "analyst (BI) : fraîcheur < 60 s, API p95 < 500 ms",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 31
+      },
+      "panels": [],
+      "id": 12
+    },
+    {
+      "type": "stat",
+      "title": "Fraîcheur des KPI (secondes depuis le dernier calcul)",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-analytics"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 0,
+        "y": 32
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT EXTRACT(EPOCH FROM now() - MAX(computed_at))::int AS fraicheur FROM analytics.kpi_windows"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "id": 13
+    },
+    {
+      "type": "timeseries",
+      "title": "Latence p95 de l'API Dashboard (s)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 16,
+        "x": 8,
+        "y": 32
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{service=\"dashboard\"}[5m])))",
+          "legendFormat": "p95"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "id": 14
+    },
+    {
+      "type": "row",
+      "title": "catalog_manager (catalogue)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 39
+      },
+      "panels": [],
+      "id": 15
+    },
+    {
+      "type": "timeseries",
+      "title": "Requêtes vers le Catalogue par seconde",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 40
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(traefik_service_requests_total{exported_service=~\"catalog.*\"}[1m])) by (code)",
+          "legendFormat": "{{code}}"
+        }
+      ],
+      "id": 16
+    },
+    {
+      "type": "timeseries",
+      "title": "Latence p95 du Catalogue vue par la gateway (s)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 40
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(traefik_service_request_duration_seconds_bucket{exported_service=~\"catalog.*\"}[5m])))",
+          "legendFormat": "p95"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "id": 17
+    },
+    {
+      "type": "row",
+      "title": "Plateforme : logs et sécurité",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 47
+      },
+      "panels": [],
+      "id": 18
+    },
+    {
+      "type": "timeseries",
+      "title": "Lignes de log par niveau",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 48
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (level) (count_over_time({project=\"watchstore\"}[1m]))",
+          "legendFormat": "{{level}}"
+        }
+      ],
+      "id": 19
+    },
+    {
+      "type": "logs",
+      "title": "Refus 401 et 403 (audit)",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 48
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{project=\"watchstore\"} | json | category=\"audit\" | msg=~\"access_denied|login_failed\""
+        }
+      ],
+      "id": 20
+    }
+  ]
+}

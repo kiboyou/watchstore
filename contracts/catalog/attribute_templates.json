@@ -1,0 +1,11 @@
+{
+  "_comment": "Gabarit par catégorie, vérifié par le service Catalogue avant écriture (services/catalog-service/src/Catalog/AttributeTemplates.php). Ajouter une catégorie = ajouter un gabarit, sans migration.",
+  "automatique": { "required": ["calibre", "reserve_marche_h", "etancheite_m", "diametre_mm", "materiau_boitier"],
+                   "optional": ["verre", "bracelet", "fond_transparent", "complications"] },
+  "quartz":      { "required": ["type_pile", "etancheite_m", "diametre_mm", "materiau_boitier"],
+                   "optional": ["verre", "bracelet"] },
+  "connectee":   { "required": ["autonomie_jours", "os", "capteurs", "compatibilite"],
+                   "optional": ["etancheite_atm", "ecran", "nfc"] },
+  "bracelet":    { "required": ["largeur_mm", "matiere"],
+                   "optional": ["boucle", "couleur"] }
+}

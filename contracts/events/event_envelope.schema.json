@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Enveloppe commune des événements WatchStore",
+  "type": "object",
+  "required": ["event_id", "event_type", "event_time", "source", "schema_version", "payload"],
+  "properties": {
+    "event_id":       { "type": "string", "format": "uuid", "description": "clé de déduplication (exactly-once)" },
+    "event_type":     { "type": "string" },
+    "event_time":     { "type": "string", "format": "date-time", "description": "heure métier, utilisée par les fenêtres et le watermark" },
+    "source":         { "type": "string", "examples": ["orders-service", "inventory-service", "web"] },
+    "schema_version": { "type": "integer", "minimum": 1 },
+    "trace_id":       { "type": "string", "description": "propagé depuis OpenTelemetry" },
+    "payload":        { "type": "object" }
+  }
+}

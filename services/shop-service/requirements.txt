@@ -1,0 +1,13 @@
+# Dépendances d'exécution du service Shop (boutique), installées par services/<service>/Dockerfile (étape 2).
+# La bibliothèque commune (libs/python) est installée par l'image si elle existe.
+# Les sept premières lignes sont celles du modèle scripts/templates/python/requirements.txt (make new-service) :
+# FastAPI, uvicorn, métriques, configuration, asyncpg (schéma shop), httpx (appels aux autres services), PyJWT.
+# Ajout propre à la boutique : email-validator (type EmailStr des modèles Register, Login et Checkout de app/main.py).
+fastapi>=0.115,<0.116
+uvicorn[standard]>=0.30,<0.32
+prometheus-fastapi-instrumentator>=7.0,<8
+pydantic-settings>=2.4,<3
+asyncpg>=0.29,<0.31
+httpx>=0.27,<0.28
+pyjwt[crypto]>=2.9,<3
+email-validator>=2.1,<3

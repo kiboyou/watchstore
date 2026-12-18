@@ -1,0 +1,20 @@
+// Chaîne des logs (ADR-020) : sortie standard des conteneurs (Python et PHP en JSON commun, Spark et
+// l'infrastructure en texte), pilote Docker fluentd, Fluent Bit (parse, normalise, masque), puis Loki (7 jours)
+// et, pour category = audit, Kafka watchstore.audit.v1 vers le service Logs (PostgreSQL audit.events) et le lake.
+// Texte associé : docs/logging.md ; configuration : infra/fluent-bit/, infra/loki/.
+// Régénérer l'image :
+//   dot -Tpng -Gdpi=200 docs/diagrams/logging.dot -o docs/diagrams/logging.png
+digraph LG { rankdir=LR; fontname="DejaVu Sans"; nodesep=0.25; ranksep=0.5;
+ node [fontname="DejaVu Sans", fontsize=10, shape=box, style="rounded,filled", color="#5B6770", fillcolor="#FFFFFF"]; edge [arrowsize=0.6, fontname="DejaVu Sans", fontsize=8, color="#5B6770"];
+ subgraph cluster_src { label="Sortie standard des conteneurs"; style="rounded,filled"; fillcolor="#F2F2F2"; color="#A0A0A0";
+   py [label="Python\nJSON format commun", fillcolor="#FFF6DA"]; php [label="PHP\nJSON format commun", fillcolor="#EEE7F6"];
+   java [label="Spark (driver)\ntexte log4j", fillcolor="#E4F0F6"]; infra [label="PostgreSQL, Kafka,\nTraefik, Debezium..."]; }
+ fb [label="Fluent Bit\n1. parse (JSON ou regex)\n2. normalise\n3. masque", fillcolor="#EAF2EA", color="#2F6B4F"];
+ loki [label="Loki\n7 jours", shape=cylinder]; kafka [label="Kafka\naudit.v1", fillcolor="#7A3B22", fontcolor="white"];
+ logs [label="Service Logs (Python)\nrecherche · trace · stats\naudit chaîné", fillcolor="#FFF6DA", color="#B08A1E"];
+ pg [label="PostgreSQL audit.events\nINSERT et SELECT seulement", shape=cylinder]; lake [label="Lake zone raw\nconservation longue", shape=cylinder];
+ ui [label="Onglet Observabilité\n(admin)", fillcolor="#E9F1FB"]; graf [label="Grafana"];
+ py -> fb; php -> fb; java -> fb; infra -> fb [label="pilote fluentd"];
+ fb -> loki [label="tous les logs"]; fb -> kafka [label="category = audit"];
+ kafka -> logs; kafka -> lake; logs -> pg; loki -> logs [dir=back, label="LogQL généré"]; logs -> ui; loki -> graf;
+}

@@ -1,0 +1,43 @@
+# Seuils des alertes temps réel. Valeurs de départ choisies pour la démo,
+# à ajuster et à justifier dans l'ADR-009 après mesure.
+# Rôle : RÉFÉRENCE DOCUMENTAIRE des règles des jobs d'alerte PySpark (data/spark-streaming/jobs) et de leurs défauts.
+# Ce fichier n'est pas lu par le code (choix volontaire : un seul mécanisme de configuration, les variables) :
+# - chaque job lit ses seuils par jobs/common.py (Thresholds, env("ALERT_...", défaut)) au moment du calcul ;
+# - les variables ALERT_* indiquées en commentaire sont déclarées dans .env.example avec ces mêmes valeurs et
+#   passées au conteneur spark-streaming (data/spark-streaming/compose.yaml) ; vide ou absente = défaut du code.
+# Pour changer un seuil en exploitation : modifier .env puis recréer le conteneur spark-streaming (make up-stream).
+# Exception : la durée de la fenêtre de fraude (ALERT_FRAUD_WINDOW_MIN) fait partie de l'état Spark ; la changer
+#   impose d'effacer le checkpoint s3a://watchstore-checkpoints/spark-streaming/fraud_velocity.
+# Pour changer un défaut : modifier ensemble le code, .env.example, ce fichier et docs/streaming/jobs.md.
+# Les valeurs non suivies d'une variable (fenêtres de payment_failure_spike, session_gap, retards tolérés) sont codées en dur.
+# Sorties des règles : analytics.alerts (PostgreSQL) et le topic watchstore.alerts.v1.
+# Exception : fraud.block_minutes n'est pas une règle du streaming mais le paramètre FRAUD_BLOCK_MINUTES du service
+# Dashboard (data/dashboard-api, défaut 30), qui décide du blocage d'un client à la caisse de la boutique.
+low_stock:
+  rule: available <= reorder_threshold     # seuil propre à chaque produit (inventory.stock_levels)
+  severity_critical_when: available == 0
+payment_failure_spike:                     # ALERT_PAYMENT_MIN_FAILURES, ALERT_PAYMENT_MIN_RATIO
+  window: 5 minutes
+  slide: 1 minute
+  min_failures: 5
+  min_failure_ratio: 0.3
+order_peak:                                # jobs/order_peak.py ; commandes payées = payment_captured (payments.v1)
+  window: 5 minutes                         # fenêtre courte, glisse d'une minute (ALERT_ORDER_PEAK_WINDOW_MIN)
+  baseline: 30 minutes                      # moyenne récente = les 30 min qui précèdent (ALERT_ORDER_PEAK_BASELINE_MIN)
+  factor_vs_moving_avg: 3                   # ALERT_ORDER_PEAK_FACTOR
+  min_orders: 20                            # plancher sur la fenêtre courte (ALERT_ORDER_PEAK_MIN_ORDERS)
+  severity: warning                         # une alerte par pic, réarmement au retour sous le seuil
+abandoned_cart:
+  session_gap: 30 minutes
+  condition: add_to_cart sans checkout_started dans la session
+  min_cart_value_cents: 10000              # paniers significatifs seulement (ALERT_CART_MIN_CENTS)
+warehouse_saturation:
+  threshold_pct: 90                         # imposé par le sujet (ALERT_WAREHOUSE_PCT)
+fraud:                                     # jobs/fraud_detection.py ; clé = customer_id (payments.v1, boutique)
+  window: 10 minutes                        # glissante, pas d'1 min (ALERT_FRAUD_WINDOW_MIN)
+  max_refusals: 3                           # fraud_repeated_refusals, critique (ALERT_FRAUD_MAX_REFUSALS)
+  max_distinct_cards: 3                     # fraud_multiple_cards, critique : empreintes de carte (ALERT_FRAUD_MAX_CARDS)
+  max_attempts: 6                           # fraud_order_burst, critique : robot (ALERT_FRAUD_MAX_ATTEMPTS)
+  amount_ceiling_cents: 400000              # fraud_abnormal_amount, attention (ALERT_FRAUD_AMOUNT_CEILING_CENTS)
+  amount_factor_vs_customer_avg: 5          # idem, à partir de 3 paiements acceptés (ALERT_FRAUD_AMOUNT_FACTOR)
+  block_minutes: 30                         # une alerte critique bloque le client à la caisse (dashboard FRAUD_BLOCK_MINUTES)

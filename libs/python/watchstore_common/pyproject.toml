@@ -1,0 +1,22 @@
+# Bibliothèque commune des services Python (distribution watchstore-common, paquet watchstore_common, build hatchling).
+# Installée dans l'image docker/images/python (boucle sur libs/python/*/pyproject.toml) et en mode éditable en local
+# (pip install -e libs/python/watchstore_common), ou via [tool.uv.sources] des pyproject des services.
+# Les dépendances ci-dessous (FastAPI, httpx, asyncpg, PyJWT, Prometheus, OpenTelemetry) sont donc fournies à TOUS les
+# services Python : leur requirements.txt n'a pas à les répéter.
+[project]
+name = "watchstore-common"
+version = "1.0.0"
+description = "Briques partagées des services Python WatchStore : logs, télémétrie, sécurité, client HTTP résilient"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115", "httpx>=0.27", "pydantic-settings>=2.4", "pyjwt[crypto]>=2.9",
+  "prometheus-fastapi-instrumentator>=7.0", "prometheus-client>=0.20",
+  "opentelemetry-distro>=0.48b0", "opentelemetry-exporter-otlp>=1.27",
+  "opentelemetry-instrumentation-fastapi>=0.48b0", "opentelemetry-instrumentation-httpx>=0.48b0",
+  "opentelemetry-instrumentation-asyncpg>=0.48b0", "asyncpg>=0.29",
+]
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+[tool.hatch.build.targets.wheel]
+packages = ["src/watchstore_common"]

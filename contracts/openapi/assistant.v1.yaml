@@ -1,0 +1,115 @@
+# Contrat OpenAPI 3.1 du service Assistant (services/assistant-service, Python FastAPI) : chatbot RAG de la boutique.
+# Appelé par le navigateur (ui/storefront/src/chat.ts) sous /api/assistant, relayé par le Nginx du conteneur storefront
+# (STOREFRONT_PORT, 8090) ; PAS de route Traefik, PAS de JWT. Cookie ws_session facultatif (client connecté : ses
+# commandes sont lues à shop avec ce cookie). Profil Compose « assistant » : absent, Nginx répond 502.
+# Le serveur est redéclaré sur chaque chemin pour la vue fusionnée de Swagger (gateway/swagger/merge_contracts.py).
+# Consommé par : Swagger UI, ci/validate_contracts.py. Les types du storefront sont écrits à la main (chat.ts).
+openapi: 3.1.0
+info:
+  title: WatchStore Assistant API
+  version: 1.0.0
+  description: |
+    Assistante du service client (RAG local) : recherche hybride pgvector + texte intégral dans la FAQ et le catalogue,
+    données en direct (stock et prix actuels, commandes du client connecté, suivi par e-mail + référence), génération
+    par Ollama sur CPU. Réponse en Server-Sent Events. Limite : 20 questions par adresse IP et par 5 minutes.
+    Aucune conversation n'est conservée côté serveur : le navigateur renvoie les derniers échanges (history).
+servers:
+  - url: http://localhost:8090/api
+security: []
+tags:
+  - name: assistant
+paths:
+  /assistant/status:
+    servers: [ { url: http://localhost:8090/api } ]
+    get:
+      tags: [assistant]
+      summary: État de l'assistant (le widget ne s'affiche que si ready)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ready, phase, chunks, model]
+                properties:
+                  ready: { type: boolean }
+                  phase: { type: string, enum: [starting, pulling, indexing, ready] }
+                  chunks: { type: integer, description: Passages indexés (FAQ + fiches produits) }
+                  model: { type: string, examples: ["qwen2.5:1.5b"] }
+  /assistant/chat:
+    servers: [ { url: http://localhost:8090/api } ]
+    post:
+      tags: [assistant]
+      summary: Pose une question ; réponse en flux (text/event-stream)
+      description: |
+        Événements, dans l'ordre : `sources` (data = tableau Source), `products` si la question porte sur des montres
+        (data = tableau ProductCard : chiffres lus en direct par le code, pas écrits par le modèle), puis des `token`
+        (data = {"t": "morceau"}),
+        enfin `done` (data = {}) ou `error` (data = {"message": "..."}, panne ou assistant saturé pendant le flux).
+        Les renvois [n] du texte désignent la Source de numéro n.
+      parameters:
+        - { name: ws_session, in: cookie, required: false, schema: { type: string }, description: Session client (shop) }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                question: { type: string, minLength: 1, maxLength: 1000, examples: ["Quels sont les délais de livraison ?"] }
+                history:
+                  type: array
+                  maxItems: 12
+                  items:
+                    type: object
+                    required: [role, content]
+                    properties:
+                      role: { type: string, enum: [user, assistant] }
+                      content: { type: string, maxLength: 4000 }
+      responses:
+        '200':
+          description: Flux Server-Sent Events
+          content:
+            text/event-stream:
+              schema: { type: string, examples: ["event: sources\ndata: [{\"n\":1,\"title\":\"Délais et frais de livraison\",\"url\":\"/commande\",\"kind\":\"faq\"}]\n\nevent: token\ndata: {\"t\":\"La livraison\"}\n\nevent: done\ndata: {}\n\n"] }
+        '422': { description: Corps invalide (format FastAPI) }
+        '429':
+          description: Trop de questions (RATE_LIMITED) ; en-tête Retry-After
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '503':
+          description: Modèles en téléchargement ou index en construction (ASSISTANT_STARTING)
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+components:
+  schemas:
+    Source:
+      type: object
+      required: [n, title, url, kind]
+      properties:
+        n: { type: integer }
+        title: { type: string }
+        url: { type: [string, 'null'], description: null pour une section de FAQ sans page, examples: ["/montre/WS-000001"] }
+        kind: { type: string, enum: [faq, product] }
+    ProductCard:
+      type: object
+      required: [productId, name, brand, category, price, currentPrice, url]
+      properties:
+        productId: { type: string }
+        name: { type: string }
+        brand: { type: string }
+        category: { type: string, enum: [AUTOMATIQUE, QUARTZ, CONNECTEE, BRACELET] }
+        images:
+          type: array
+          items: { type: object, properties: { role: { type: string }, alt: { type: [string, 'null'] }, url: { type: string } } }
+        price: { type: object, properties: { cents: { type: integer }, currency: { type: string } } }
+        currentPrice: { type: object, properties: { cents: { type: integer }, currency: { type: string } } }
+        available: { type: [integer, 'null'], description: Stock disponible (Inventory), lu au moment de la question }
+        url: { type: string, examples: ["/montre/WS-000001"] }
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        trace_id: { type: string }

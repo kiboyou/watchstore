@@ -1,0 +1,94 @@
+# Métriques, tableaux de bord, traces. Profil « obs » : make up-obs
+# prometheus (observability/prometheus : découverte Docker, règles et alertes), pushgateway (métriques des jobs batch),
+# kafka-exporter (lag des consommateurs, a besoin de kafka du profil stream), kafka-ui (topics, messages et groupes
+# en lecture seule sur KAFKA_UI_PORT), grafana (observability/grafana :
+# sources et tableaux provisionnés), otel-collector (observability/otel/collector.yml, reçoit les traces OTLP sur
+# otel-collector:4317) et jaeger (interface des traces sur JAEGER_PORT).
+# Lu par : le service Dashboard (GET /v1/platform/health et /pipeline interrogent Prometheus).
+# Prometheus découvre seul les conteneurs qui portent le label prometheus.scrape=true :
+# un nouveau service est surveillé sans modifier ce fichier.
+x-logging: &logging
+  driver: fluentd
+  options: { fluentd-address: "localhost:${FLUENT_BIT_PORT:-24224}", fluentd-async: "true", tag: "docker.{{.Name}}" }
+
+services:
+  prometheus:
+    profiles: [obs]
+    image: prom/prometheus:${PROMETHEUS_VERSION}
+    restart: unless-stopped
+    logging: *logging
+    user: root                       # lecture de docker.sock pour la découverte des conteneurs
+    volumes: ["./observability/prometheus:/etc/prometheus:ro", "/var/run/docker.sock:/var/run/docker.sock:ro", "promdata:/prometheus"]
+    ports: ["${BIND_ADDRESS}:${PROMETHEUS_PORT}:9090"]
+
+  pushgateway:                       # métriques des jobs batch (succès, lignes traitées)
+    profiles: [obs]
+    image: prom/pushgateway:${PUSHGATEWAY_VERSION}
+    restart: unless-stopped
+    logging: *logging
+    # Pas de label prometheus.scrape : collectée par le job dédié « pushgateway » de observability/prometheus/prometheus.yml,
+    # avec honor_labels: true (garde les étiquettes job et job_name poussées par les jobs du lake).
+
+  kafka-ui:                          # interface web de Kafka : topics, messages, groupes et lag (a besoin du profil stream)
+    profiles: [obs]
+    image: ghcr.io/kafbat/kafka-ui:${KAFKA_UI_VERSION:-v1.3.0}
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      KAFKA_CLUSTERS_0_NAME: watchstore
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      KAFKA_CLUSTERS_0_READONLY: "true"          # consultation seulement : ni création ni suppression de topic
+      KAFKA_CLUSTERS_0_KAFKACONNECT_0_NAME: debezium
+      KAFKA_CLUSTERS_0_KAFKACONNECT_0_ADDRESS: http://kafka-connect:8083
+      JAVA_OPTS: "-Xms64m -Xmx256m"
+    mem_limit: 384m                              # budget RAM de la pile
+    ports: ["${BIND_ADDRESS}:${KAFKA_UI_PORT:-8089}:8080"]
+
+  kafka-exporter:                    # lag des consommateurs (utile avec le profil stream)
+    profiles: [obs]
+    image: danielqsj/kafka-exporter:${KAFKA_EXPORTER_VERSION}
+    restart: on-failure
+    logging: *logging
+    command: ["--kafka.server=kafka:9092"]
+    labels: { prometheus.scrape: "true", prometheus.port: "9308" }
+
+  grafana:
+    profiles: [obs]
+    image: grafana/grafana:${GRAFANA_VERSION}
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      BACKUP_DB_PWD: ${BACKUP_DB_PWD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    ports: ["${BIND_ADDRESS}:${GRAFANA_PORT}:3000"]
+
+  otel-collector:
+    profiles: [obs]
+    image: otel/opentelemetry-collector-contrib:${OTEL_COLLECTOR_VERSION}
+    restart: unless-stopped
+    logging: *logging
+    command: ["--config=/etc/otel/collector.yml"]
+    volumes: ["./observability/otel/collector.yml:/etc/otel/collector.yml:ro"]
+
+  jaeger:
+    profiles: [obs]
+    image: jaegertracing/all-in-one:${JAEGER_VERSION}
+    restart: unless-stopped
+    logging: *logging
+    # Stockage en mémoire : sans plafond, il grossit tant que la pile tourne (les plus anciennes sont oubliées).
+    # Le plafond compte des traces, pas des octets : 10 000 traces de Saga (make load-test) occupaient 1,5 Go.
+    # 2 000 traces suffisent pour suivre une démonstration ; mem_limit borne le reste (budget RAM de la pile).
+    environment: { MEMORY_MAX_TRACES: "2000" }
+    mem_limit: 512m
+    ports: ["${BIND_ADDRESS}:${JAEGER_PORT}:16686"]
+
+volumes:
+  promdata:
+  grafanadata:

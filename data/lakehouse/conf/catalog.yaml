@@ -1,0 +1,137 @@
+# Catalogue de données : une entrée par jeu de données (ADR-006).
+# Champs : name (<zone>.<table>), zone, path (facultatif), source, owner, pii (données personnelles), access (rôles),
+# refresh (fréquence et job), description (facultatif). La page affiche name, zone, owner et pii (plus version, date et
+# nombre de lignes lus dans Delta) ; path sert seulement à trouver la table. Ajouter une table = ajouter une entrée.
+# Le job catalog_refresh (cron 04:00) lit ce fichier, y ajoute pour chaque table sa version Delta, sa date
+# de mise à jour et son nombre de lignes, puis génère la page docs/lake/out/catalog.html
+# (/opt/lake/out/catalog.html dans le conteneur lake-batch). Ce fichier YAML n'est pas modifié.
+# Chemin d'une table : `path` s'il est donné, sinon s3a://watchstore-lake/<zone>/<nom après le point>.
+# Horaires : heure locale (TZ du .env), planning dans data/cron/ofelia.ini.
+datasets:
+  - name: raw.orders_events
+    zone: raw
+    path: s3a://watchstore-lake/raw/kafka/watchstore.orders.v1
+    source: Kafka watchstore.orders.v1 (outbox du service Commandes)
+    owner: équipe Commandes
+    pii: true            # customer_id (identifiant client) en clair ; aucun email dans les événements
+    access: [admin]
+    refresh: continu (raw_ingest.py, micro-lot toutes les minutes)
+  - name: raw.shipments_events
+    zone: raw
+    path: s3a://watchstore-lake/raw/kafka/watchstore.shipments.v1
+    source: Kafka watchstore.shipments.v1 (outbox du service Commandes, passage d'une commande à « shipped »)
+    owner: équipe Commandes
+    pii: true            # customer_id en clair
+    access: [admin]
+    refresh: continu (raw_ingest.py, micro-lot toutes les minutes)
+  - name: raw.alerts_events
+    zone: raw
+    path: s3a://watchstore-lake/raw/kafka/watchstore.alerts.v1
+    source: Kafka watchstore.alerts.v1 (alertes des jobs Spark Streaming, archivées ; topic gardé 7 jours)
+    owner: équipe Data
+    pii: false
+    access: [admin, analyst, logistics]
+    refresh: continu (raw_ingest.py, micro-lot toutes les minutes)
+  - name: staging.orders
+    zone: staging
+    source: raw.orders_events
+    owner: équipe Data
+    pii: false           # customer_id remplacé par customer_key = HMAC-SHA256(customer_id, PII_HASH_SECRET)
+    access: [admin, analyst]
+    refresh: batch nocturne 00:45 (staging.py orders, journée de la veille)
+  - name: staging.inventory
+    zone: staging
+    source: Kafka watchstore.inventory.v1 (zone raw)
+    owner: équipe Logistique
+    pii: false
+    access: [admin, analyst, logistics]
+    refresh: batch nocturne 00:50 (staging.py inventory, journée de la veille)
+  - name: staging.payments
+    zone: staging
+    source: Kafka watchstore.payments.v1 (zone raw)
+    owner: équipe Paiements
+    pii: false           # montant, statut et motif de refus ; jamais de numéro de carte
+    access: [admin, analyst]
+    refresh: batch nocturne 00:55 (staging.py payments, journée de la veille)
+  - name: staging.shipments
+    zone: staging
+    source: raw.shipments_events
+    owner: équipe Logistique
+    pii: false           # customer_id remplacé par customer_key (HMAC-SHA256)
+    access: [admin, analyst, logistics]
+    refresh: batch nocturne 01:00 (staging.py shipments, journée de la veille ; vide tant qu'aucune expédition)
+  - name: curated.fact_orders
+    zone: curated
+    source: staging.orders
+    owner: équipe Data
+    pii: false
+    access: [admin, analyst]
+    refresh: batch nocturne 01:10 (curated.py, MERGE sur order_id)
+  - name: curated.fact_order_lines
+    zone: curated
+    source: staging.orders (lignes de l'événement order_created)
+    owner: équipe Data
+    pii: false
+    access: [admin, analyst]
+    refresh: batch nocturne 01:10 (curated.py, MERGE sur order_id + line_no)
+  - name: curated.fact_stock_snapshots
+    zone: curated
+    source: staging.inventory
+    owner: équipe Logistique
+    pii: false
+    access: [admin, analyst, logistics]
+    refresh: batch nocturne 01:10 (curated.py, MERGE sur event_id)
+  - name: curated.fact_shipments
+    zone: curated
+    source: [staging.shipments, curated.fact_orders]
+    owner: équipe Logistique
+    pii: false
+    access: [admin, analyst, logistics]
+    refresh: batch nocturne 01:10 (curated.py, MERGE sur order_id)
+    description: une ligne par commande expédiée, nombre d'articles et délai depuis la création (hours_to_ship)
+  - name: curated.dim_date
+    zone: curated
+    source: généré (calendrier)
+    owner: équipe Data
+    pii: false
+    access: [admin, analyst, logistics]
+    refresh: batch nocturne 01:10 (curated.py, réécrite en entier)
+    description: jours de l'année traitée - 2 à l'année traitée + 1, noms français, semaine ISO, week-end, Black Friday
+  - name: curated.dim_warehouses
+    zone: curated
+    source: PostgreSQL inventory.warehouses (rôle backup_ro)
+    owner: équipe Logistique
+    pii: false
+    access: [admin, analyst, logistics]
+    refresh: batch nocturne 00:30 (extract_reference.py, réécrite en entier)
+  - name: curated.dim_products
+    zone: curated
+    source: MongoDB catalog.products (utilisateur backup)
+    owner: équipe Catalogue
+    pii: false
+    access: [admin, analyst, logistics]
+    refresh: batch nocturne 00:30 (extract_reference.py, règles dim_products, rejets en quarantine/dim_products)
+  - name: consumption.warehouse_fill_rate
+    zone: consumption
+    source: curated.fact_stock_snapshots
+    owner: équipe Logistique
+    pii: false
+    access: [admin, analyst, logistics]
+    refresh: batch nocturne 01:40 (consumption.py, journée de la veille)
+    description: units / capacity_units par entrepôt, statut saturation_proche au-dessus de 90 %
+  - name: consumption.daily_sales
+    zone: consumption
+    source: curated.fact_orders
+    owner: équipe Data
+    pii: false
+    access: [admin, analyst]
+    refresh: batch nocturne 01:40 (consumption.py, journée de la veille)
+    description: nombre de commandes payées et chiffre d'affaires du jour
+  - name: consumption.quality_report
+    zone: consumption
+    source: staging.py (rapport de quality.split, une ligne par mesure)
+    owner: équipe Data
+    pii: false
+    access: [admin, analyst]
+    refresh: à chaque job staging (cron 00:45 à 01:00, journée de la veille)
+    description: rapport de qualité par journée et par entité (read, valid, rejected, warned, lignes rejetées par règle) ; lecture par make quality-report

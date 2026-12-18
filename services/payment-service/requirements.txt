@@ -1,0 +1,4 @@
+# Dépendances d'exécution propres au service payments, installées par services/<service>/Dockerfile (pip install -r)
+# et par la CI (.github/workflows/ci.yml) ; uvicorn sert app.main:app sur le port 8000.
+# La bibliothèque commune libs/python (FastAPI, httpx, asyncpg, JWT, OpenTelemetry, Prometheus) est installée par l'image.
+uvicorn[standard]>=0.30,<0.32

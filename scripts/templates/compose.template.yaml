@@ -1,0 +1,38 @@
+# Service __NAME__ (__LANG_LABEL__). Dossier services/__DIR__, créé depuis scripts/templates ; inclus par docker-compose.yml à la racine.
+# Chemins relatifs à la racine du dépôt (project_directory: . dans l'inclusion).
+x-logging: &logging
+  driver: fluentd
+  options: { fluentd-address: "localhost:${FLUENT_BIT_PORT:-24224}", fluentd-async: "true", tag: "docker.{{.Name}}" }
+
+services:
+  __NAME__:
+    build:
+      context: .
+      dockerfile: services/__DIR__/Dockerfile
+      args: { SERVICE_DIR: services/__DIR__, PYTHON_VERSION: "${PYTHON_VERSION}", PHP_FRANKENPHP_VERSION: "${PHP_FRANKENPHP_VERSION}" }
+    image: watchstore/__NAME__:dev
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      fluent-bit: { condition: service_started }
+      postgres: { condition: service_healthy }   # @db
+    environment:
+      SERVICE_NAME: __NAME__
+      LOG_LEVEL: ${LOG_LEVEL}
+      TZ: ${TZ}
+      DATABASE_URL: postgresql://svc___DB__:${__DBUPPER___DB_PWD}@postgres:5432/${POSTGRES_DB}   # @db
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public.pem
+      OTLP_ENDPOINT: ${OTLP_ENDPOINT}
+      AUTH_URL: ${AUTH_URL}
+    volumes:
+      - ./secrets/jwt_public.pem:/run/secrets/jwt_public.pem:ro
+    labels:
+      watchstore.language: __LANG__
+      # Gateway : la route publique et la vérification du jeton (ForwardAuth vers Auth)
+      traefik.enable: "true"
+      traefik.http.routers.__NAME__.rule: "__ROUTE_RULE__"
+      traefik.http.routers.__NAME__.middlewares: api-chain@file
+      traefik.http.services.__NAME__.loadbalancer.server.port: "8000"
+      # Prometheus découvre le service grâce à ces labels
+      prometheus.scrape: "true"
+      prometheus.port: "8000"

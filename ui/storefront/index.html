@@ -1,0 +1,25 @@
+<!doctype html>
+<!--
+  Page hôte de la boutique (application monopage), point d'entrée de Vite (dev et build).
+  Charge src/index.tsx (module ES) qui monte <App /> dans #root ; favicon public/favicon.svg ;
+  polices Google Cormorant Garamond (titres) et DM Sans (texte), autorisées par la CSP de nginx.conf.
+  En production, Nginx renvoie ce fichier pour toute route inconnue (try_files $uri /index.html) :
+  le routage (/montres, /montre/:id, /commande, /compte, /suivi...) est fait côté navigateur par src/App.tsx.
+-->
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="description" content="WatchStore, horloger en ligne : montres automatiques, quartz, connectées et bracelets." />
+    <title>WatchStore · Horlogerie</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=DM+Sans:wght@400;500;600;700&display=swap" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/index.tsx"></script>
+  </body>
+</html>

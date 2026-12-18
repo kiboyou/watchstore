@@ -1,0 +1,134 @@
+# Contrat OpenAPI 3.1 du service Logs (services/logs-service, Python FastAPI), réservé au rôle admin (ADR-020).
+# Routes : /logs/search, /logs/trace/{trace_id}, /logs/stats, /logs/services (requêtes LogQL construites par le
+#          service vers Loki, jamais saisies par l'utilisateur), /audit et /audit/verify (journal d'audit chaîné
+#          par hachage, schéma PostgreSQL audit, alimenté par le topic Kafka watchstore.audit.v1).
+# Consommé par : services/logs-service/app/schemas/contract_models.py (modèles Pydantic générés, comparés en CI),
+#   ui/console/scripts/gen-api.mjs (types src/api/generated/logs.ts), Swagger UI, ci/validate_contracts.py.
+# Format des lignes de log manipulées : contracts/logs/log_record.schema.json.
+openapi: 3.1.0
+info:
+  title: WatchStore Logs API
+  version: 1.0.0
+  description: |
+    Point d'accès unique aux logs de tout le système (services Python, PHP, Java, bases, Kafka, gateway).
+    Les logs sont collectés par Fluent Bit et stockés dans Loki ; ce service construit lui-même les requêtes
+    à partir de filtres validés (aucun LogQL saisi par l'utilisateur) et masque les données sensibles.
+    Le journal d'audit est chaîné par hachage. Réservé au rôle admin.
+servers:
+  - url: http://localhost:8080/v1
+security:
+  - bearerAuth: []
+paths:
+  /logs/search:
+    get:
+      summary: Recherche filtrée (période de 24 h au plus, 500 lignes au plus)
+      parameters:
+        - { name: service, in: query, schema: { type: array, items: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,40}$' } }, style: form, explode: true }
+        - { name: level, in: query, schema: { type: array, items: { $ref: '#/components/schemas/Level' } }, style: form, explode: true }
+        - { name: language, in: query, schema: { type: string, enum: [python, php, java, typescript, infra] } }
+        - { name: category, in: query, schema: { type: string, enum: [app, access, audit, security] } }
+        - { name: trace_id, in: query, schema: { type: string, pattern: '^[0-9a-f]{32}$' } }
+        - { name: text, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: start, in: query, schema: { type: string, format: date-time } }
+        - { name: end, in: query, schema: { type: string, format: date-time } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  query: { type: string, description: "requête LogQL générée, affichée pour transparence" }
+                  count: { type: integer }
+                  took_ms: { type: integer }
+                  lines: { type: array, items: { $ref: '#/components/schemas/LogLine' } }
+        '422': { description: Filtre ou période invalide }
+        '502': { description: "LOG_BACKEND_ERROR : Loki injoignable ou en erreur (format d'erreur commun code, message, trace_id)" }
+        '401': { description: Jeton absent ou invalide }
+        '403': { description: Réservé à admin }
+  /logs/trace/{trace_id}:
+    get:
+      summary: Tous les logs d'une requête à travers tous les services et langages, dans l'ordre
+      parameters: [ { name: trace_id, in: path, required: true, schema: { type: string, pattern: '^[0-9a-f]{32}$' } } ]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  trace_id: { type: string }
+                  services: { type: array, items: { type: string } }
+                  lines: { type: array, items: { $ref: '#/components/schemas/LogLine' } }
+                  jaeger_url: { type: string, description: "lien vers l'interface Jaeger (JAEGER_URL, port JAEGER_PORT)" }
+        '502': { description: "LOG_BACKEND_ERROR : Loki injoignable ou en erreur" }
+  /logs/stats:
+    get:
+      summary: Nombre de lignes par service et par niveau sur une fenêtre (erreurs en tête)
+      parameters: [ { name: window_minutes, in: query, schema: { type: integer, minimum: 1, maximum: 1440, default: 15 } } ]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { type: object, properties: { service: { type: string }, level: { type: string }, count: { type: integer } } } }
+        '502': { description: "LOG_BACKEND_ERROR : Loki injoignable ou en erreur" }
+  /logs/services:
+    get:
+      summary: Services ayant produit des logs
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { type: string } } } } }
+        '502': { description: "LOG_BACKEND_ERROR : Loki injoignable ou en erreur" }
+  /audit:
+    get:
+      summary: Journal d'audit (connexions, refus 401 et 403, actions d'administration)
+      parameters:
+        - { name: action, in: query, schema: { type: string } }
+        - { name: user_sub, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, maximum: 500, default: 100 } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/AuditEvent' } } } } }
+  /audit/verify:
+    get:
+      summary: Recalcule la chaîne de hachage ; prouve qu'aucune entrée n'a été modifiée ou supprimée
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  valid: { type: boolean }
+                  checked: { type: integer }
+                  broken_at_id: { type: [integer, 'null'] }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    Level: { type: string, enum: [debug, info, warning, error, critical] }
+    LogLine:
+      type: object
+      properties:
+        ts: { type: string, format: date-time }
+        service: { type: string }
+        language: { type: string }
+        level: { type: string }
+        line: { type: string, description: "ligne JSON d'origine, données sensibles masquées" }
+    AuditEvent:
+      type: object
+      properties:
+        id: { type: integer }
+        occurred_at: { type: string, format: date-time }
+        service: { type: string }
+        language: { type: string }
+        action: { type: string }
+        user_sub: { type: [string, 'null'] }
+        http_code: { type: [integer, 'null'] }
+        method: { type: [string, 'null'] }
+        path: { type: [string, 'null'] }
+        reason: { type: [string, 'null'] }
+        trace_id: { type: [string, 'null'] }

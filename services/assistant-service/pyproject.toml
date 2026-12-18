@@ -1,0 +1,15 @@
+# Métadonnées du service Assistant pour le développement local et la configuration de pytest.
+# L'image Docker n'utilise PAS ce fichier : elle installe libs/python puis requirements.txt (Dockerfile).
+[project]
+name = "watchstore-assistant"
+version = "1.0.0"
+description = "Service Assistant : chatbot RAG de la boutique (Ollama + pgvector)"
+requires-python = ">=3.12"
+dependencies = ["watchstore-common", "uvicorn[standard]>=0.30"]
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.6"]
+[tool.uv.sources]
+watchstore-common = { path = "../../libs/python/watchstore_common", editable = true }
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+pythonpath = ["."]

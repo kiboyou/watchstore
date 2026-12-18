@@ -1,0 +1,39 @@
+// Schéma relationnel PostgreSQL (un schéma et un rôle par service, ADR-003) : orders (customers, orders et
+// order_lines partitionnées par mois, order_status_history, idempotency_keys, outbox), inventory (warehouses,
+// stock_levels, reservations, reservation_lines), payments (payments) et auth en bonus (users, roles,
+// user_roles). Les liens entre schémas (product_id, reservation_id, payment_id) sont logiques :
+// aucune clé étrangère ne traverse deux schémas (infra/postgres/sql/).
+// Régénérer l'image :
+//   dot -Tpng -Gdpi=200 docs/diagrams/pg_schema.dot -o docs/diagrams/pg_schema.png
+digraph ER {
+  rankdir=LR; nodesep=0.3; ranksep=0.7; fontname="DejaVu Sans";
+  node [shape=plain, fontname="DejaVu Sans", fontsize=9]; edge [arrowsize=0.6, color="#3B4A57"];
+  subgraph cluster_o { label="schéma orders"; style="rounded"; color="#1F3A52"; fontsize=11;
+  customers [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="3"><tr><td bgcolor="#1F3A52"><font color="white"><b>customers</b></font></td></tr><tr><td port="pk" align="left">PK customer_id uuid</td></tr><tr><td align="left">email (unique)</td></tr><tr><td align="left">first_name, last_name</td></tr><tr><td align="left">phone, country_code, created_at</td></tr></table>>];
+  orders [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="3"><tr><td bgcolor="#1F3A52"><font color="white"><b>orders</b> (partition / mois)</font></td></tr><tr><td port="pk" align="left">PK order_id, created_at</td></tr><tr><td align="left">order_ref (WS-2026-000123)</td></tr><tr><td port="fk" align="left">FK customer_id</td></tr><tr><td align="left">status, total_cents, currency</td></tr><tr><td port="resa" align="left">reservation_id (lien)</td></tr><tr><td port="pay" align="left">payment_id (lien)</td></tr></table>>];
+  lines [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="3"><tr><td bgcolor="#1F3A52"><font color="white"><b>order_lines</b> (partition / mois)</font></td></tr><tr><td align="left">PK line_id, order_created_at</td></tr><tr><td port="fk" align="left">FK order_id, order_created_at</td></tr><tr><td port="prod" align="left">product_id (lien catalogue)</td></tr><tr><td align="left">product_name, unit_price_cents</td></tr><tr><td align="left">quantity, line_total_cents</td></tr></table>>];
+  hist [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="3"><tr><td bgcolor="#1F3A52"><font color="white"><b>order_status_history</b></font></td></tr><tr><td align="left">order_id, from/to_status, reason</td></tr></table>>];
+  oaux [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="3"><tr><td bgcolor="#5B6770"><font color="white"><b>idempotency_keys / outbox</b></font></td></tr></table>>];
+  }
+  subgraph cluster_i { label="schéma inventory"; style="rounded"; color="#2F6B4F"; fontsize=11;
+  wh [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="3"><tr><td bgcolor="#2F6B4F"><font color="white"><b>warehouses</b></font></td></tr><tr><td port="pk" align="left">PK warehouse_id (WH-REI)</td></tr><tr><td align="left">name, city, kind</td></tr><tr><td align="left">capacity_units, alert_threshold_pct</td></tr></table>>];
+  stock [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="3"><tr><td bgcolor="#2F6B4F"><font color="white"><b>stock_levels</b></font></td></tr><tr><td port="prod" align="left">PK product_id (lien), warehouse_id</td></tr><tr><td port="fk" align="left">FK warehouse_id</td></tr><tr><td align="left">on_hand, reserved, reorder_threshold</td></tr><tr><td align="left">CHECK reserved &lt;= on_hand, version</td></tr></table>>];
+  resa [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="3"><tr><td bgcolor="#2F6B4F"><font color="white"><b>reservations</b></font></td></tr><tr><td port="pk" align="left">PK reservation_id</td></tr><tr><td port="ord" align="left">order_id (lien), idem_key (unique)</td></tr><tr><td align="left">status, expires_at</td></tr></table>>];
+  rlines [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="3"><tr><td bgcolor="#2F6B4F"><font color="white"><b>reservation_lines</b></font></td></tr><tr><td port="fk" align="left">FK reservation_id, warehouse_id</td></tr><tr><td align="left">product_id, quantity</td></tr></table>>];
+  mov [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="3"><tr><td bgcolor="#2F6B4F"><font color="white"><b>stock_movements / outbox</b></font></td></tr><tr><td port="fk" align="left">FK warehouse_id, delta, reason</td></tr></table>>];
+  }
+  subgraph cluster_p { label="schéma payments"; style="rounded"; color="#7A3B22"; fontsize=11;
+  pay [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="3"><tr><td bgcolor="#7A3B22"><font color="white"><b>payments</b></font></td></tr><tr><td port="pk" align="left">PK payment_id</td></tr><tr><td port="ord" align="left">order_id (lien), idem_key (unique)</td></tr><tr><td align="left">amount_cents, method, status</td></tr><tr><td align="left">refusal_reason, card_last4</td></tr></table>>];
+  }
+  subgraph cluster_a { label="schéma auth (bonus)"; style="rounded"; color="#6B5A2F"; fontsize=11;
+  users [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="3"><tr><td bgcolor="#6B5A2F"><font color="white"><b>users</b></font></td></tr><tr><td port="pk" align="left">PK user_id</td></tr><tr><td align="left">email, password_hash (bcrypt)</td></tr></table>>];
+  roles [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="3"><tr><td bgcolor="#6B5A2F"><font color="white"><b>roles</b></font></td></tr><tr><td port="pk" align="left">PK role_id, name</td></tr></table>>];
+  ur [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="3"><tr><td bgcolor="#6B5A2F"><font color="white"><b>user_roles</b></font></td></tr><tr><td port="u" align="left">FK user_id</td></tr><tr><td port="r" align="left">FK role_id</td></tr></table>>];
+  }
+  mongo [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="3"><tr><td bgcolor="#3E7C3A"><font color="white"><b>MongoDB catalog.products</b></font></td></tr><tr><td port="pk" align="left">product_id (unique)</td></tr></table>>];
+
+  orders:fk -> customers:pk; lines:fk -> orders:pk; stock:fk -> wh:pk; rlines:fk -> resa:pk; rlines:fk -> wh:pk; mov:fk -> wh:pk;
+  ur:u -> users:pk; ur:r -> roles:pk;
+  edge [style=dashed, color="#2E6FD8"];
+  orders:resa -> resa:pk; orders:pay -> pay:pk; lines:prod -> mongo:pk; stock:prod -> mongo:pk;
+}

@@ -1,0 +1,22 @@
+{
+  "name": "watchstore-mongo-catalog",
+  "config": {
+    "connector.class": "io.debezium.connector.mongodb.MongoDbConnector",
+    "mongodb.connection.string": "mongodb://svc_cdc:${file:/run/secrets/connect.properties:MONGO_CDC_PWD}@mongo:27017/?replicaSet=rs0&authSource=admin",
+    "topic.prefix": "cdc-mongo",
+    "collection.include.list": "catalog.products",
+    "capture.mode": "change_streams_update_full",
+    "transforms": "unwrap,route,key",
+    "transforms.unwrap.type": "io.debezium.connector.mongodb.transforms.ExtractNewDocumentState",
+    "transforms.unwrap.add.fields": "op,ts_ms",
+    "transforms.route.type": "org.apache.kafka.connect.transforms.RegexRouter",
+    "transforms.route.regex": ".*",
+    "transforms.route.replacement": "watchstore.catalog.v1",
+    "transforms.key.type": "org.apache.kafka.connect.transforms.ExtractField$Key",
+    "transforms.key.field": "id",
+    "key.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "key.converter.schemas.enable": "false",
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "value.converter.schemas.enable": "false"
+  }
+}

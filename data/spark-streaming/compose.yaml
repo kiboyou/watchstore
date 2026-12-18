@@ -1,0 +1,68 @@
+# Temps réel PySpark Structured Streaming. Profil « stream » (avec Kafka) : make up-stream
+# spark-streaming : UN SEUL driver Spark en mode local pour les 7 jobs (data/spark-streaming/run_streaming.py) ;
+#   lit watchstore.payments.v1, inventory.v1 et clickstream.v1 ; écrit PostgreSQL schéma analytics (rôle
+#   svc_analytics), Kafka watchstore.alerts.v1 et <topic>.dlq ; checkpoints s3a://watchstore-checkpoints/spark-streaming.
+# Image watchstore/lake:dev (data/spark/Dockerfile), construite ICI : le profil stream démarre sans le profil lake,
+#   qui réutilise la même image (un seul build par image).
+# Seuils d'alerte : variables ALERT_* de .env ; défauts du code = .env.example = data/spark-streaming/alert_rules.yaml.
+# Mémoire : SPARK_DRIVER_MEMORY fixe le tas de la seule JVM (le driver fait tout en mode local) ; mem_limit borne le
+#   conteneur (JVM + Python du driver). Aucun worker Python : pas d'UDF, la logique tourne dans la JVM ou le driver.
+# Supervision : /metrics (Prometheus, labels ci-dessous) et /status (écran Flux du Dashboard) sur le port 9108 ;
+#   interface Spark du driver sur 127.0.0.1:SPARK_UI_PORT (onglet Structured Streaming).
+x-logging: &logging
+  driver: fluentd
+  options: { fluentd-address: "localhost:${FLUENT_BIT_PORT:-24224}", fluentd-async: "true", tag: "docker.{{.Name}}" }
+
+services:
+  spark-streaming:
+    profiles: [stream]
+    build:
+      context: .
+      dockerfile: data/spark/Dockerfile
+      args: { SPARK_IMAGE: "${SPARK_IMAGE}" }
+    image: watchstore/lake:dev
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+      minio-init: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+    working_dir: /opt/streaming
+    # Seuls les jars utiles au streaming (Kafka, S3A, JDBC) : résolution plus courte au démarrage
+    # Hors tas aussi borné (métaspace, cache de code, mémoire directe) ; GC série : moins de mémoire qu'avec G1 pour un petit tas
+    command: ["bash", "-c", "exec /opt/spark/bin/spark-submit --conf spark.jars.ivy=/tmp/.ivy2 --packages \"$$STREAMING_PACKAGES\" --driver-java-options \"$$STREAMING_JAVA_OPTS\" run_streaming.py"]
+    environment:
+      TZ: ${TZ}
+      KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP}
+      ANALYTICS_JDBC_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}?currentSchema=analytics
+      ANALYTICS_DB_PWD: ${ANALYTICS_DB_PWD}
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_STREAMING_KEY: ${MINIO_ROOT_USER}
+      MINIO_STREAMING_SECRET: ${MINIO_ROOT_PASSWORD}
+      STREAMING_CHECKPOINTS: s3a://watchstore-checkpoints/spark-streaming
+      STREAMING_PACKAGES: org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.2,org.apache.hadoop:hadoop-aws:3.3.4,org.postgresql:postgresql:42.7.4
+      SPARK_DRIVER_MEMORY: 768m      # tas de la JVM unique (7 jobs, 12 requêtes)
+      SPARK_MASTER: local[2]
+      STREAMING_JAVA_OPTS: -XX:+UseSerialGC -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=96m -XX:MaxDirectMemorySize=128m -Xss512k
+      # Seuils des alertes (jobs/common.py, Thresholds) ; vide = défaut du code
+      ALERT_PAYMENT_MIN_FAILURES: ${ALERT_PAYMENT_MIN_FAILURES:-}
+      ALERT_PAYMENT_MIN_RATIO: ${ALERT_PAYMENT_MIN_RATIO:-}
+      ALERT_ORDER_PEAK_WINDOW_MIN: ${ALERT_ORDER_PEAK_WINDOW_MIN:-}
+      ALERT_ORDER_PEAK_BASELINE_MIN: ${ALERT_ORDER_PEAK_BASELINE_MIN:-}
+      ALERT_ORDER_PEAK_FACTOR: ${ALERT_ORDER_PEAK_FACTOR:-}
+      ALERT_ORDER_PEAK_MIN_ORDERS: ${ALERT_ORDER_PEAK_MIN_ORDERS:-}
+      ALERT_CART_MIN_CENTS: ${ALERT_CART_MIN_CENTS:-}
+      ALERT_WAREHOUSE_PCT: ${ALERT_WAREHOUSE_PCT:-}
+      ALERT_FRAUD_WINDOW_MIN: ${ALERT_FRAUD_WINDOW_MIN:-}
+      ALERT_FRAUD_MAX_REFUSALS: ${ALERT_FRAUD_MAX_REFUSALS:-}
+      ALERT_FRAUD_MAX_CARDS: ${ALERT_FRAUD_MAX_CARDS:-}
+      ALERT_FRAUD_MAX_ATTEMPTS: ${ALERT_FRAUD_MAX_ATTEMPTS:-}
+      ALERT_FRAUD_AMOUNT_CEILING_CENTS: ${ALERT_FRAUD_AMOUNT_CEILING_CENTS:-}
+      ALERT_FRAUD_AMOUNT_FACTOR: ${ALERT_FRAUD_AMOUNT_FACTOR:-}
+    mem_limit: 1536m
+    ports: ["127.0.0.1:${SPARK_UI_PORT:-4040}:4040"]
+    volumes: ["streaming-ivy:/tmp/.ivy2"]   # jars téléchargés une fois (effacé par make reset)
+    labels: { prometheus.scrape: "true", prometheus.port: "9108", watchstore.language: python }
+
+volumes:
+  streaming-ivy:

@@ -1,0 +1,43 @@
+# Vérifications avant chaque commit : la version rapide et locale de la CI (.github/workflows/ci.yml).
+# Installation, une fois par clone : make hooks   (lancer sur tout le dépôt : pre-commit run --all-files)
+# Les tests unitaires, le build du front et les tests e2e restent en CI (trop lents pour un commit).
+default_install_hook_types: [pre-commit]
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: check-merge-conflict
+      - id: check-yaml
+        args: [--allow-multiple-documents, --unsafe]   # --unsafe : balises propres à certains outils, syntaxe seulement
+      - id: check-json
+      - id: check-toml
+      - id: detect-private-key
+        exclude: ^secrets/README\.md$
+      - id: check-added-large-files
+        args: [--maxkb=5120]   # 5 Mo : supports de soutenance .pptx dans docs/
+
+  - repo: https://github.com/gitleaks/gitleaks   # même outil que la CI : aucun secret dans le dépôt
+    rev: v8.21.2
+    hooks:
+      - id: gitleaks
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit   # règles de ruff.toml (services, libs, lake, outils)
+    rev: v0.6.9
+    hooks:
+      - id: ruff
+
+  - repo: local
+    hooks:
+      - id: validate-contracts
+        name: contrats OpenAPI, GraphQL et schémas JSON valides
+        entry: python ci/validate_contracts.py
+        language: python
+        additional_dependencies: [openapi-spec-validator, graphql-core, pyyaml, jsonschema]
+        files: ^contracts/
+        pass_filenames: false
+      - id: compose-config
+        name: configuration Docker Compose valide
+        entry: bash -c 'test -f .env || bash scripts/init-env.sh >/dev/null; docker compose --profile stream --profile lake --profile obs --profile demo --profile backup config --quiet'
+        language: system
+        files: (compose\.ya?ml|docker/compose/.*\.ya?ml|\.env\.example)$
+        pass_filenames: false

@@ -1,0 +1,16 @@
+{
+  "name": "watchstore/common",
+  "description": "Briques partagées des services PHP WatchStore : vérification JWT, rôles, logs JSON, client HTTP résilient",
+  "type": "library",
+  "license": "proprietary",
+  "require": {
+    "php": ">=8.3",
+    "firebase/php-jwt": "^7.0",
+    "symfony/http-client": "^7.1",
+    "symfony/http-foundation": "^7.1",
+    "ackintosh/ganesha": "^3.1",
+    "monolog/monolog": "^3.7",
+    "open-telemetry/api": "^1.1"
+  },
+  "autoload": { "psr-4": { "WatchStore\\Common\\": "src/" } }
+}

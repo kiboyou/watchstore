@@ -1,0 +1,16 @@
+# observability/otel/collector.yml : configuration du collecteur OpenTelemetry (conteneur otel-collector, profil obs,
+# observability/compose.yaml ; monté en lecture seule sur /etc/otel/collector.yml).
+# Entrée : traces OTLP en gRPC (4317) et HTTP (4318) envoyées par les services Python (OTLP_ENDPOINT=otel-collector:4317)
+# et par Traefik (section tracing de gateway/traefik/traefik.yml).
+# Traitement : regroupement par lots (batch). Sortie : Jaeger en OTLP gRPC (jaeger:4317, sans TLS),
+# consultable sur http://localhost:16686 (variable JAEGER_PORT du .env).
+# Seul le pipeline traces est défini : ni métriques (Prometheus) ni logs (Fluent Bit) ne passent par ici.
+receivers:
+  otlp: { protocols: { grpc: { endpoint: "0.0.0.0:4317" }, http: { endpoint: "0.0.0.0:4318" } } }
+processors:
+  batch: {}
+exporters:
+  otlp/jaeger: { endpoint: "jaeger:4317", tls: { insecure: true } }
+service:
+  pipelines:
+    traces: { receivers: [otlp], processors: [batch], exporters: [otlp/jaeger] }

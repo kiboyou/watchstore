@@ -1,0 +1,16 @@
+# Conventions d'édition communes à tous les éditeurs (EditorConfig) pour tout le monorepo.
+# UTF-8, fins de ligne LF (scripts shell lancés dans des conteneurs Linux, même depuis Windows), retour à la ligne final,
+# indentation par espaces : 4 par défaut (Python, PHP, SQL), 2 pour TS/JS/JSON/YAML/CSS/HTML,
+# tabulations obligatoires dans le Makefile (exigence de make).
+# Le formatage du code reste vérifié par ruff (Python, ruff.toml), PHPStan (PHP) et tsc (front).
+root = true
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+indent_style = space
+indent_size = 4
+[*.{ts,tsx,js,json,yml,yaml,css,html}]
+indent_size = 2
+[Makefile]
+indent_style = tab

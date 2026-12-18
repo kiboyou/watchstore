@@ -1,0 +1,55 @@
+# Service catalog (PHP / Symfony). Créé depuis scripts/templates ; inclus par compose.yaml à la racine.
+# Chemins relatifs à la racine du dépôt (project_directory: . dans l'inclusion).
+# Données : MongoDB (catalog.products), images dans MinIO, état partagé (circuit breaker, métriques) dans Redis.
+# Image : services/catalog-service (FrankenPHP, port 8000) ; contrat GraphQL et gabarits copiés sous /contracts.
+# Entrée publique : préfixe /v1/catalog via Traefik (middleware api-chain : limite de débit + ForwardAuth vers Auth).
+# Sorties : appels HTTP internes à Auth (jeton svc-catalog), Inventory et Orders ; logs vers Fluent Bit (Loki) ;
+#           /metrics collecté par Prometheus (labels prometheus.*) ; traces OTLP/HTTP vers otel-collector.
+# Démarré avec le socle (make up) ; aucun port publié sur la machine.
+x-logging: &logging
+  driver: fluentd
+  options: { fluentd-address: "localhost:${FLUENT_BIT_PORT:-24224}", fluentd-async: "true", tag: "docker.{{.Name}}" }
+
+services:
+  catalog:
+    build:
+      context: .
+      dockerfile: services/catalog-service/Dockerfile
+      args: { SERVICE_DIR: services/catalog-service, PYTHON_VERSION: "${PYTHON_VERSION}", PHP_FRANKENPHP_VERSION: "${PHP_FRANKENPHP_VERSION}" }
+    image: watchstore/catalog:dev
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      fluent-bit: { condition: service_started }
+      mongo: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    environment:
+      SERVICE_NAME: catalog
+      LOG_LEVEL: ${LOG_LEVEL}
+      TZ: ${TZ}
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public.pem
+      OTLP_ENDPOINT: ${OTLP_ENDPOINT}
+      AUTH_URL: ${AUTH_URL}
+      APP_SECRET: ${CATALOG_APP_SECRET}
+      MONGO_URI: mongodb://svc_catalog:${MONGO_CATALOG_PWD}@mongo:27017/?replicaSet=rs0&authSource=admin
+      REDIS_HOST: redis
+      INVENTORY_URL: ${INVENTORY_URL}
+      ORDERS_URL: ${ORDERS_URL}
+      SVC_CATALOG_API_KEY: ${SVC_CATALOG_API_KEY}
+      # Adresse de MinIO vue par le navigateur : elle fait partie de la signature des URL d'images
+      # (src/Catalog/MediaUrls.php, aucun appel réseau à MinIO, donc pas d'adresse interne minio:9000).
+      MEDIA_PUBLIC_ENDPOINT: http://localhost:${MINIO_API_PORT}
+      MINIO_MEDIA_KEY: ${MINIO_ROOT_USER}
+      MINIO_MEDIA_SECRET: ${MINIO_ROOT_PASSWORD}
+    volumes:
+      - ./secrets/jwt_public.pem:/run/secrets/jwt_public.pem:ro
+    labels:
+      watchstore.language: php
+      # Gateway : la route publique et la vérification du jeton (ForwardAuth vers Auth)
+      traefik.enable: "true"
+      traefik.http.routers.catalog.rule: "PathPrefix(`/v1/catalog`)"
+      traefik.http.routers.catalog.middlewares: api-chain@file
+      traefik.http.services.catalog.loadbalancer.server.port: "8000"
+      # Prometheus découvre le service grâce à ces labels
+      prometheus.scrape: "true"
+      prometheus.port: "8000"

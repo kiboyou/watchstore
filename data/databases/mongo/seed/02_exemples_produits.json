@@ -1,0 +1,1674 @@
+[
+ {
+  "product_id": "WS-000001",
+  "sku": "SRPB43J1",
+  "name": "Presage Cocktail Time 40,5 mm",
+  "brand": "Seiko",
+  "collection_name": "Presage",
+  "category": "automatique",
+  "gender": "homme",
+  "price_cents": {
+   "$numberInt": "45000"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Cadran bleu texturé inspiré d'un cocktail, mouvement automatique visible par le fond.",
+  "images": [
+   {
+    "object_key": "products/WS-000001/main.webp",
+    "role": "main",
+    "alt": "Seiko Cocktail Time 40,5 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "calibre": "4R35",
+   "reserve_marche_h": 41,
+   "etancheite_m": 50,
+   "diametre_mm": 40.5,
+   "materiau_boitier": "acier",
+   "verre": "Hardlex",
+   "bracelet": "cuir",
+   "fond_transparent": true
+  },
+  "promotion": null,
+  "tags": [
+   "dress",
+   "best-seller"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000002",
+  "sku": "SRPD55K1",
+  "name": "5 Sports SKX Sports Style 42,5 mm",
+  "brand": "Seiko",
+  "collection_name": "5 Sports",
+  "category": "automatique",
+  "gender": "homme",
+  "price_cents": {
+   "$numberInt": "29900"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "La descendante de la SKX : lunette tournante, jour et date.",
+  "images": [
+   {
+    "object_key": "products/WS-000002/main.webp",
+    "role": "main",
+    "alt": "Seiko SKX Sports Style 42,5 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "calibre": "4R36",
+   "reserve_marche_h": 41,
+   "etancheite_m": 100,
+   "diametre_mm": 42.5,
+   "materiau_boitier": "acier",
+   "verre": "Hardlex",
+   "bracelet": "acier"
+  },
+  "promotion": null,
+  "tags": [
+   "sport",
+   "entrée de gamme"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000003",
+  "sku": "T137.407.11.041.00",
+  "name": "PRX Powermatic 80 40 mm",
+  "brand": "Tissot",
+  "collection_name": "PRX",
+  "category": "automatique",
+  "gender": "homme",
+  "price_cents": {
+   "$numberInt": "72500"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Boîtier tonneau et bracelet intégré, cadran bleu motif clous de Paris.",
+  "images": [
+   {
+    "object_key": "products/WS-000003/main.webp",
+    "role": "main",
+    "alt": "Tissot Powermatic 80 40 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "calibre": "Powermatic 80",
+   "reserve_marche_h": 80,
+   "etancheite_m": 100,
+   "diametre_mm": 40,
+   "materiau_boitier": "acier 316L",
+   "verre": "saphir",
+   "bracelet": "acier intégré",
+   "fond_transparent": true
+  },
+  "promotion": null,
+  "tags": [
+   "best-seller",
+   "bracelet intégré"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000004",
+  "sku": "T127.407.11.041.00",
+  "name": "Gentleman Powermatic 80 Silicium 40 mm",
+  "brand": "Tissot",
+  "collection_name": "Gentleman",
+  "category": "automatique",
+  "gender": "homme",
+  "price_cents": {
+   "$numberInt": "87500"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Spiral en silicium, plus résistant aux champs magnétiques.",
+  "images": [
+   {
+    "object_key": "products/WS-000004/main.webp",
+    "role": "main",
+    "alt": "Tissot Powermatic 80 Silicium 40 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "calibre": "Powermatic 80.111",
+   "reserve_marche_h": 80,
+   "etancheite_m": 100,
+   "diametre_mm": 40,
+   "materiau_boitier": "acier 316L",
+   "verre": "saphir",
+   "bracelet": "acier",
+   "fond_transparent": true
+  },
+  "promotion": null,
+  "tags": [
+   "dress"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000005",
+  "sku": "H70455533",
+  "name": "Khaki Field Auto 38 mm",
+  "brand": "Hamilton",
+  "collection_name": "Khaki Field",
+  "category": "automatique",
+  "gender": "mixte",
+  "price_cents": {
+   "$numberInt": "79500"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "La montre de terrain héritée des forces américaines, lisible en toutes circonstances.",
+  "images": [
+   {
+    "object_key": "products/WS-000005/main.webp",
+    "role": "main",
+    "alt": "Hamilton Auto 38 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "calibre": "H-10",
+   "reserve_marche_h": 80,
+   "etancheite_m": 100,
+   "diametre_mm": 38,
+   "materiau_boitier": "acier",
+   "verre": "saphir",
+   "bracelet": "toile",
+   "fond_transparent": true
+  },
+  "promotion": null,
+  "tags": [
+   "militaire"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000006",
+  "sku": "L3.781.4.56.6",
+  "name": "HydroConquest 41 mm Automatique",
+  "brand": "Longines",
+  "collection_name": "HydroConquest",
+  "category": "automatique",
+  "gender": "homme",
+  "price_cents": {
+   "$numberInt": "195000"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Montre de plongée 300 m, lunette céramique bleue.",
+  "images": [
+   {
+    "object_key": "products/WS-000006/main.webp",
+    "role": "main",
+    "alt": "Longines 41 mm Automatique, vue de face"
+   }
+  ],
+  "attributes": {
+   "calibre": "L888",
+   "reserve_marche_h": 72,
+   "etancheite_m": 300,
+   "diametre_mm": 41,
+   "materiau_boitier": "acier",
+   "verre": "saphir",
+   "bracelet": "acier"
+  },
+  "promotion": null,
+  "tags": [
+   "plongée"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000007",
+  "sku": "01 733 7766 4135",
+  "name": "Aquis Date 41,5 mm",
+  "brand": "Oris",
+  "collection_name": "Aquis",
+  "category": "automatique",
+  "gender": "homme",
+  "price_cents": {
+   "$numberInt": "230000"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Plongeuse suisse au boîtier massif, lunette céramique.",
+  "images": [
+   {
+    "object_key": "products/WS-000007/main.webp",
+    "role": "main",
+    "alt": "Oris Date 41,5 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "calibre": "Oris 733",
+   "reserve_marche_h": 41,
+   "etancheite_m": 300,
+   "diametre_mm": 41.5,
+   "materiau_boitier": "acier",
+   "verre": "saphir",
+   "bracelet": "acier"
+  },
+  "promotion": null,
+  "tags": [
+   "plongée"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000008",
+  "sku": "M79030N-0001",
+  "name": "Black Bay Fifty-Eight 39 mm",
+  "brand": "Tudor",
+  "collection_name": "Black Bay",
+  "category": "automatique",
+  "gender": "homme",
+  "price_cents": {
+   "$numberInt": "408000"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Proportions vintage des plongeuses Tudor des années 1950, mouvement manufacture certifié COSC.",
+  "images": [
+   {
+    "object_key": "products/WS-000008/main.webp",
+    "role": "main",
+    "alt": "Tudor Fifty-Eight 39 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "calibre": "MT5402",
+   "reserve_marche_h": 70,
+   "etancheite_m": 200,
+   "diametre_mm": 39,
+   "materiau_boitier": "acier",
+   "verre": "saphir",
+   "bracelet": "acier",
+   "complications": [
+    "date absente"
+   ]
+  },
+  "promotion": null,
+  "tags": [
+   "plongée",
+   "haut de gamme"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000009",
+  "sku": "210.30.42.20.03.001",
+  "name": "Seamaster Diver 300M 42 mm",
+  "brand": "Omega",
+  "collection_name": "Seamaster",
+  "category": "automatique",
+  "gender": "homme",
+  "price_cents": {
+   "$numberInt": "640000"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Cadran céramique vagues, certifié Master Chronometer (15 000 gauss).",
+  "images": [
+   {
+    "object_key": "products/WS-000009/main.webp",
+    "role": "main",
+    "alt": "Omega Diver 300M 42 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "calibre": "Omega 8800",
+   "reserve_marche_h": 55,
+   "etancheite_m": 300,
+   "diametre_mm": 42,
+   "materiau_boitier": "acier",
+   "verre": "saphir",
+   "bracelet": "acier",
+   "fond_transparent": true
+  },
+  "promotion": null,
+  "tags": [
+   "plongée",
+   "haut de gamme"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000010",
+  "sku": "M026.430.11.041.00",
+  "name": "Ocean Star 200 42,5 mm",
+  "brand": "Mido",
+  "collection_name": "Ocean Star",
+  "category": "automatique",
+  "gender": "homme",
+  "price_cents": {
+   "$numberInt": "105000"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Plongeuse 200 m, réserve de marche de 80 heures.",
+  "images": [
+   {
+    "object_key": "products/WS-000010/main.webp",
+    "role": "main",
+    "alt": "Mido 200 42,5 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "calibre": "Caliber 80",
+   "reserve_marche_h": 80,
+   "etancheite_m": 200,
+   "diametre_mm": 42.5,
+   "materiau_boitier": "acier",
+   "verre": "saphir",
+   "bracelet": "acier"
+  },
+  "promotion": null,
+  "tags": [
+   "plongée"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000011",
+  "sku": "FC-303MC5B6",
+  "name": "Classics Index Automatic 40 mm",
+  "brand": "Frederique Constant",
+  "collection_name": "Classics",
+  "category": "automatique",
+  "gender": "homme",
+  "price_cents": {
+   "$numberInt": "109500"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Montre habillée genevoise, cadran argenté et index appliqués.",
+  "images": [
+   {
+    "object_key": "products/WS-000011/main.webp",
+    "role": "main",
+    "alt": "Frederique Constant Index Automatic 40 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "calibre": "FC-303",
+   "reserve_marche_h": 38,
+   "etancheite_m": 50,
+   "diametre_mm": 40,
+   "materiau_boitier": "acier",
+   "verre": "saphir",
+   "bracelet": "cuir"
+  },
+  "promotion": null,
+  "tags": [
+   "dress"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000012",
+  "sku": "M0A10436",
+  "name": "Clifton Baumatic 40 mm",
+  "brand": "Baume & Mercier",
+  "collection_name": "Clifton",
+  "category": "automatique",
+  "gender": "homme",
+  "price_cents": {
+   "$numberInt": "295000"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Cinq jours de réserve de marche, certifiée COSC.",
+  "images": [
+   {
+    "object_key": "products/WS-000012/main.webp",
+    "role": "main",
+    "alt": "Baume & Mercier Baumatic 40 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "calibre": "Baumatic BM12-1975A",
+   "reserve_marche_h": 120,
+   "etancheite_m": 50,
+   "diametre_mm": 40,
+   "materiau_boitier": "acier",
+   "verre": "saphir",
+   "bracelet": "cuir",
+   "fond_transparent": true
+  },
+  "promotion": null,
+  "tags": [
+   "dress",
+   "haut de gamme"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000013",
+  "sku": "RA-AC0M03S10B",
+  "name": "Bambino Version 2 40,5 mm",
+  "brand": "Orient",
+  "collection_name": "Bambino",
+  "category": "automatique",
+  "gender": "homme",
+  "price_cents": {
+   "$numberInt": "22000"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Verre bombé et cadran crème, le classique abordable.",
+  "images": [
+   {
+    "object_key": "products/WS-000013/main.webp",
+    "role": "main",
+    "alt": "Orient Version 2 40,5 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "calibre": "F6724",
+   "reserve_marche_h": 40,
+   "etancheite_m": 30,
+   "diametre_mm": 40.5,
+   "materiau_boitier": "acier",
+   "verre": "minéral bombé",
+   "bracelet": "cuir"
+  },
+  "promotion": null,
+  "tags": [
+   "dress",
+   "entrée de gamme"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000014",
+  "sku": "L2.793.4.78.6",
+  "name": "Master Collection Automatique 38,5 mm",
+  "brand": "Longines",
+  "collection_name": "Master Collection",
+  "category": "automatique",
+  "gender": "femme",
+  "price_cents": {
+   "$numberInt": "235000"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Cadran argenté grainé et chiffres romains.",
+  "images": [
+   {
+    "object_key": "products/WS-000014/main.webp",
+    "role": "main",
+    "alt": "Longines Automatique 38,5 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "calibre": "L888",
+   "reserve_marche_h": 72,
+   "etancheite_m": 30,
+   "diametre_mm": 38.5,
+   "materiau_boitier": "acier",
+   "verre": "saphir",
+   "bracelet": "acier",
+   "fond_transparent": true
+  },
+  "promotion": null,
+  "tags": [
+   "dress"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000015",
+  "sku": "T137.210.11.031.00",
+  "name": "PRX Quartz 35 mm",
+  "brand": "Tissot",
+  "collection_name": "PRX",
+  "category": "quartz",
+  "gender": "femme",
+  "price_cents": {
+   "$numberInt": "37500"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Le style PRX en 35 mm, cadran champagne.",
+  "images": [
+   {
+    "object_key": "products/WS-000015/main.webp",
+    "role": "main",
+    "alt": "Tissot Quartz 35 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "type_pile": "SR936SW",
+   "etancheite_m": 100,
+   "diametre_mm": 35,
+   "materiau_boitier": "acier 316L",
+   "verre": "saphir",
+   "bracelet": "acier intégré"
+  },
+  "promotion": null,
+  "tags": [
+   "best-seller",
+   "bracelet intégré"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000016",
+  "sku": "GA-2100-1A1ER",
+  "name": "G-Shock GA-2100-1A1ER",
+  "brand": "Casio",
+  "collection_name": "G-Shock",
+  "category": "quartz",
+  "gender": "mixte",
+  "price_cents": {
+   "$numberInt": "9900"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Boîtier octogonal ultra-fin, antichoc, affichage analogique et numérique.",
+  "images": [
+   {
+    "object_key": "products/WS-000016/main.webp",
+    "role": "main",
+    "alt": "Casio GA-2100-1A1ER, vue de face"
+   }
+  ],
+  "attributes": {
+   "type_pile": "CR1220",
+   "etancheite_m": 200,
+   "diametre_mm": 45.4,
+   "materiau_boitier": "résine renforcée carbone",
+   "verre": "minéral",
+   "bracelet": "résine"
+  },
+  "promotion": null,
+  "tags": [
+   "sport",
+   "best-seller",
+   "entrée de gamme"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000017",
+  "sku": "A168WA-1YES",
+  "name": "Vintage A168WA-1YES",
+  "brand": "Casio",
+  "collection_name": "Vintage",
+  "category": "quartz",
+  "gender": "mixte",
+  "price_cents": {
+   "$numberInt": "4500"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Affichage numérique rétroéclairé, chronomètre et alarme.",
+  "images": [
+   {
+    "object_key": "products/WS-000017/main.webp",
+    "role": "main",
+    "alt": "Casio A168WA-1YES, vue de face"
+   }
+  ],
+  "attributes": {
+   "type_pile": "CR2016",
+   "etancheite_m": 30,
+   "diametre_mm": 38.6,
+   "materiau_boitier": "résine",
+   "bracelet": "acier"
+  },
+  "promotion": null,
+  "tags": [
+   "vintage",
+   "entrée de gamme"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000018",
+  "sku": "BN0150-28E",
+  "name": "Promaster Diver Eco-Drive 44 mm",
+  "brand": "Citizen",
+  "collection_name": "Promaster",
+  "category": "quartz",
+  "gender": "homme",
+  "price_cents": {
+   "$numberInt": "29900"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Rechargée par la lumière, aucune pile à changer.",
+  "images": [
+   {
+    "object_key": "products/WS-000018/main.webp",
+    "role": "main",
+    "alt": "Citizen Diver Eco-Drive 44 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "type_pile": "accumulateur solaire Eco-Drive",
+   "etancheite_m": 200,
+   "diametre_mm": 44,
+   "materiau_boitier": "acier",
+   "verre": "minéral",
+   "bracelet": "polyuréthane"
+  },
+  "promotion": null,
+  "tags": [
+   "plongée",
+   "solaire"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000019",
+  "sku": "SNE573P1",
+  "name": "Prospex Solar Diver 43,5 mm",
+  "brand": "Seiko",
+  "collection_name": "Prospex",
+  "category": "quartz",
+  "gender": "homme",
+  "price_cents": {
+   "$numberInt": "39500"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Plongeuse ISO 6425 à recharge solaire.",
+  "images": [
+   {
+    "object_key": "products/WS-000019/main.webp",
+    "role": "main",
+    "alt": "Seiko Solar Diver 43,5 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "type_pile": "accumulateur solaire",
+   "etancheite_m": 200,
+   "diametre_mm": 43.5,
+   "materiau_boitier": "acier",
+   "verre": "Hardlex",
+   "bracelet": "silicone"
+  },
+  "promotion": null,
+  "tags": [
+   "plongée",
+   "solaire"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000020",
+  "sku": "SO33M100",
+  "name": "MoonSwatch Mission to the Moon",
+  "brand": "Swatch",
+  "collection_name": "MoonSwatch",
+  "category": "quartz",
+  "gender": "mixte",
+  "price_cents": {
+   "$numberInt": "27000"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Chronographe inspiré du Speedmaster, boîtier Bioceramic.",
+  "images": [
+   {
+    "object_key": "products/WS-000020/main.webp",
+    "role": "main",
+    "alt": "Swatch Mission to the Moon, vue de face"
+   }
+  ],
+  "attributes": {
+   "type_pile": "SR936SW",
+   "etancheite_m": 30,
+   "diametre_mm": 42,
+   "materiau_boitier": "Bioceramic",
+   "verre": "minéral",
+   "bracelet": "velcro"
+  },
+  "promotion": null,
+  "tags": [
+   "chronographe",
+   "best-seller"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000021",
+  "sku": "DW00100007",
+  "name": "Classic Sheffield 40 mm",
+  "brand": "Daniel Wellington",
+  "collection_name": "Classic",
+  "category": "quartz",
+  "gender": "mixte",
+  "price_cents": {
+   "$numberInt": "15900"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Cadran blanc minimaliste, bracelet cuir noir interchangeable.",
+  "images": [
+   {
+    "object_key": "products/WS-000021/main.webp",
+    "role": "main",
+    "alt": "Daniel Wellington Sheffield 40 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "type_pile": "SR626SW",
+   "etancheite_m": 30,
+   "diametre_mm": 40,
+   "materiau_boitier": "acier plaqué rose",
+   "verre": "minéral",
+   "bracelet": "cuir"
+  },
+  "promotion": null,
+  "tags": [
+   "minimaliste"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000022",
+  "sku": "NJ0150-81Z",
+  "name": "Tsuyosa Automatique 40 mm",
+  "brand": "Citizen",
+  "collection_name": "Tsuyosa",
+  "category": "automatique",
+  "gender": "mixte",
+  "price_cents": {
+   "$numberInt": "34900"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Cadran vert soleillé, loupe sur la date.",
+  "images": [
+   {
+    "object_key": "products/WS-000022/main.webp",
+    "role": "main",
+    "alt": "Citizen Automatique 40 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "calibre": "Miyota 8210",
+   "reserve_marche_h": 40,
+   "etancheite_m": 50,
+   "diametre_mm": 40,
+   "materiau_boitier": "acier",
+   "verre": "saphir",
+   "bracelet": "acier intégré"
+  },
+  "promotion": null,
+  "tags": [
+   "bracelet intégré"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000023",
+  "sku": "MWWQ3QF/A",
+  "name": "Apple Watch Series 10 GPS 46 mm",
+  "brand": "Apple",
+  "collection_name": "Apple Watch",
+  "category": "connectee",
+  "gender": "mixte",
+  "price_cents": {
+   "$numberInt": "47900"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "La plus fine des Apple Watch, écran grand angle toujours allumé.",
+  "images": [
+   {
+    "object_key": "products/WS-000023/main.webp",
+    "role": "main",
+    "alt": "Apple Series 10 GPS 46 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "autonomie_jours": 1,
+   "os": "watchOS",
+   "capteurs": [
+    "cardio",
+    "ECG",
+    "SpO2",
+    "température",
+    "GPS"
+   ],
+   "compatibilite": [
+    "iOS"
+   ],
+   "etancheite_atm": 5,
+   "ecran": "OLED LTPO3",
+   "nfc": true
+  },
+  "promotion": null,
+  "tags": [
+   "best-seller",
+   "santé"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000024",
+  "sku": "MX4D3NF/A",
+  "name": "Apple Watch Ultra 2 49 mm",
+  "brand": "Apple",
+  "collection_name": "Apple Watch",
+  "category": "connectee",
+  "gender": "mixte",
+  "price_cents": {
+   "$numberInt": "89900"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Boîtier titane, GPS bi-fréquence, plongée loisir jusqu'à 40 m.",
+  "images": [
+   {
+    "object_key": "products/WS-000024/main.webp",
+    "role": "main",
+    "alt": "Apple Ultra 2 49 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "autonomie_jours": 3,
+   "os": "watchOS",
+   "capteurs": [
+    "cardio",
+    "ECG",
+    "SpO2",
+    "température",
+    "GPS bi-fréquence",
+    "profondimètre"
+   ],
+   "compatibilite": [
+    "iOS"
+   ],
+   "etancheite_atm": 10,
+   "ecran": "OLED LTPO2",
+   "nfc": true
+  },
+  "promotion": null,
+  "tags": [
+   "sport",
+   "outdoor"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000025",
+  "sku": "010-02904-00",
+  "name": "fēnix 8 AMOLED 47 mm",
+  "brand": "Garmin",
+  "collection_name": "fēnix",
+  "category": "connectee",
+  "gender": "homme",
+  "price_cents": {
+   "$numberInt": "109900"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Montre multisport avec cartographie, lampe torche et haut-parleur.",
+  "images": [
+   {
+    "object_key": "products/WS-000025/main.webp",
+    "role": "main",
+    "alt": "Garmin 8 AMOLED 47 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "autonomie_jours": 16,
+   "os": "Garmin OS",
+   "capteurs": [
+    "cardio",
+    "SpO2",
+    "GPS multibande",
+    "altimètre",
+    "boussole"
+   ],
+   "compatibilite": [
+    "Android",
+    "iOS"
+   ],
+   "etancheite_atm": 10,
+   "ecran": "AMOLED",
+   "nfc": true
+  },
+  "promotion": null,
+  "tags": [
+   "outdoor",
+   "haut de gamme"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000026",
+  "sku": "010-02810-10",
+  "name": "Forerunner 265 46 mm",
+  "brand": "Garmin",
+  "collection_name": "Forerunner",
+  "category": "connectee",
+  "gender": "mixte",
+  "price_cents": {
+   "$numberInt": "44900"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "La montre de course avec charge d'entraînement et disponibilité.",
+  "images": [
+   {
+    "object_key": "products/WS-000026/main.webp",
+    "role": "main",
+    "alt": "Garmin 265 46 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "autonomie_jours": 13,
+   "os": "Garmin OS",
+   "capteurs": [
+    "cardio",
+    "SpO2",
+    "GPS multibande"
+   ],
+   "compatibilite": [
+    "Android",
+    "iOS"
+   ],
+   "etancheite_atm": 5,
+   "ecran": "AMOLED",
+   "nfc": true
+  },
+  "promotion": null,
+  "tags": [
+   "running",
+   "best-seller"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000027",
+  "sku": "SM-L310NZGAEUB",
+  "name": "Galaxy Watch 7 44 mm",
+  "brand": "Samsung",
+  "collection_name": "Galaxy Watch",
+  "category": "connectee",
+  "gender": "mixte",
+  "price_cents": {
+   "$numberInt": "31900"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Wear OS et suivi du sommeil avancé.",
+  "images": [
+   {
+    "object_key": "products/WS-000027/main.webp",
+    "role": "main",
+    "alt": "Samsung 7 44 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "autonomie_jours": 2,
+   "os": "Wear OS",
+   "capteurs": [
+    "cardio",
+    "ECG",
+    "SpO2",
+    "GPS bi-fréquence"
+   ],
+   "compatibilite": [
+    "Android"
+   ],
+   "etancheite_atm": 5,
+   "ecran": "Super AMOLED",
+   "nfc": true
+  },
+  "promotion": null,
+  "tags": [
+   "santé"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000028",
+  "sku": "HWA10-model 5",
+  "name": "ScanWatch 2 42 mm",
+  "brand": "Withings",
+  "collection_name": "ScanWatch",
+  "category": "connectee",
+  "gender": "mixte",
+  "price_cents": {
+   "$numberInt": "34900"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Montre hybride à aiguilles, un mois d'autonomie.",
+  "images": [
+   {
+    "object_key": "products/WS-000028/main.webp",
+    "role": "main",
+    "alt": "Withings 2 42 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "autonomie_jours": 30,
+   "os": "Withings",
+   "capteurs": [
+    "cardio",
+    "ECG",
+    "SpO2",
+    "température"
+   ],
+   "compatibilite": [
+    "Android",
+    "iOS"
+   ],
+   "etancheite_atm": 10,
+   "ecran": "PMOLED"
+  },
+  "promotion": null,
+  "tags": [
+   "santé",
+   "hybride"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000029",
+  "sku": "GA05785-FR",
+  "name": "Pixel Watch 3 45 mm",
+  "brand": "Google",
+  "collection_name": "Pixel Watch",
+  "category": "connectee",
+  "gender": "mixte",
+  "price_cents": {
+   "$numberInt": "44900"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Écran bombé et intégration Fitbit.",
+  "images": [
+   {
+    "object_key": "products/WS-000029/main.webp",
+    "role": "main",
+    "alt": "Google 3 45 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "autonomie_jours": 1,
+   "os": "Wear OS",
+   "capteurs": [
+    "cardio",
+    "ECG",
+    "SpO2",
+    "GPS"
+   ],
+   "compatibilite": [
+    "Android"
+   ],
+   "etancheite_atm": 5,
+   "ecran": "AMOLED Actua",
+   "nfc": true
+  },
+  "promotion": null,
+  "tags": [
+   "santé"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000030",
+  "sku": "900108880",
+  "name": "Vantage V3",
+  "brand": "Polar",
+  "collection_name": "Vantage",
+  "category": "connectee",
+  "gender": "mixte",
+  "price_cents": {
+   "$numberInt": "59900"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Capteur optique Elixir, cartes hors ligne.",
+  "images": [
+   {
+    "object_key": "products/WS-000030/main.webp",
+    "role": "main",
+    "alt": "Polar V3, vue de face"
+   }
+  ],
+  "attributes": {
+   "autonomie_jours": 8,
+   "os": "Polar OS",
+   "capteurs": [
+    "cardio",
+    "ECG",
+    "SpO2",
+    "GPS bi-fréquence",
+    "baromètre"
+   ],
+   "compatibilite": [
+    "Android",
+    "iOS"
+   ],
+   "etancheite_atm": 5,
+   "ecran": "AMOLED"
+  },
+  "promotion": null,
+  "tags": [
+   "running",
+   "outdoor"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000031",
+  "sku": "10002810-2-20",
+  "name": "Liberty Cuir de veau 20 mm",
+  "brand": "Hirsch",
+  "collection_name": "Liberty",
+  "category": "bracelet",
+  "gender": "mixte",
+  "price_cents": {
+   "$numberInt": "7900"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Bracelet cuir artisanal autrichien, doublure anti-transpiration.",
+  "images": [
+   {
+    "object_key": "products/WS-000031/main.webp",
+    "role": "main",
+    "alt": "Hirsch Cuir de veau 20 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "largeur_mm": 20,
+   "matiere": "cuir de veau",
+   "boucle": "ardillon acier",
+   "couleur": "noir"
+  },
+  "promotion": null,
+  "tags": [
+   "accessoire"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000032",
+  "sku": "ELITE-20-NOIR",
+  "name": "Elite Silicone dégagement rapide 20 mm",
+  "brand": "Barton",
+  "collection_name": "Elite",
+  "category": "bracelet",
+  "gender": "mixte",
+  "price_cents": {
+   "$numberInt": "2900"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Pompes à dégagement rapide, se change sans outil.",
+  "images": [
+   {
+    "object_key": "products/WS-000032/main.webp",
+    "role": "main",
+    "alt": "Barton Silicone dégagement rapide 20 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "largeur_mm": 20,
+   "matiere": "silicone",
+   "boucle": "ardillon acier",
+   "couleur": "noir"
+  },
+  "promotion": null,
+  "tags": [
+   "accessoire",
+   "sport"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000033",
+  "sku": "300D-22-NOIR",
+  "name": "300D Caoutchouc 22 mm",
+  "brand": "Bonetto Cinturini",
+  "collection_name": "300D",
+  "category": "bracelet",
+  "gender": "mixte",
+  "price_cents": {
+   "$numberInt": "3900"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Le bracelet tropical des plongeuses, fabriqué en Italie.",
+  "images": [
+   {
+    "object_key": "products/WS-000033/main.webp",
+    "role": "main",
+    "alt": "Bonetto Cinturini Caoutchouc 22 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "largeur_mm": 22,
+   "matiere": "caoutchouc naturel",
+   "boucle": "ardillon acier",
+   "couleur": "noir"
+  },
+  "promotion": null,
+  "tags": [
+   "accessoire",
+   "plongée"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ },
+ {
+  "product_id": "WS-000034",
+  "sku": "T852.046.794",
+  "name": "Accessoires Bracelet cuir brun 20 mm",
+  "brand": "Tissot",
+  "collection_name": "Accessoires",
+  "category": "bracelet",
+  "gender": "mixte",
+  "price_cents": {
+   "$numberInt": "9500"
+  },
+  "currency": "EUR",
+  "status": "active",
+  "launch_date": {
+   "$date": "2024-01-15T00:00:00Z"
+  },
+  "description": "Bracelet d'origine Tissot pour PRX et Gentleman.",
+  "images": [
+   {
+    "object_key": "products/WS-000034/main.webp",
+    "role": "main",
+    "alt": "Tissot Bracelet cuir brun 20 mm, vue de face"
+   }
+  ],
+  "attributes": {
+   "largeur_mm": 20,
+   "matiere": "cuir de veau",
+   "boucle": "boucle déployante",
+   "couleur": "brun"
+  },
+  "promotion": null,
+  "tags": [
+   "accessoire"
+  ],
+  "version": {
+   "$numberInt": "1"
+  },
+  "created_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  },
+  "updated_at": {
+   "$date": "2026-10-01T00:00:00Z"
+  }
+ }
+]

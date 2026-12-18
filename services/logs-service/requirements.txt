@@ -1,0 +1,5 @@
+# Dépendances d'exécution du service Logs, installées par services/<service>/Dockerfile (étape 2).
+# La bibliothèque commune libs/python (FastAPI, httpx, asyncpg, JWT, OpenTelemetry, Prometheus) est installée par l'image.
+# Propres à Logs : uvicorn (serveur ASGI), aiokafka (consommateur du topic watchstore.audit.v1).
+uvicorn[standard]>=0.30,<0.32
+aiokafka>=0.11,<0.13

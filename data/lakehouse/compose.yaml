@@ -1,0 +1,65 @@
+# Lakehouse PySpark + Delta sur MinIO. Profil « lake » (suppose le profil stream) : make up-lake
+# Image watchstore/lake:dev construite par le service spark-streaming (profil stream, data/spark-streaming/compose.yaml).
+# lake-ingest : streaming continu Kafka > zone raw (data/lakehouse/jobs/raw_ingest.py), attend kafka-init et minio-init.
+# lake-batch : conteneur au repos (sleep infinity) dans lequel cron et make lake-job lancent ./run-job.sh <job>.
+# cron : Ofelia, planning data/cron/ofelia.ini (heure locale TZ) ; par docker.sock, exécute les jobs du lake dans
+#   lake-batch et les tâches SQL de maintenance (partitions, purge outbox) dans le conteneur postgres.
+# Image commune data/spark (ancre x-lake) ; sorties : bucket watchstore-lake (raw, staging, quarantine,
+#   curated, consumption), page docs/lake/out/catalog.html, métriques poussées vers pushgateway (profil obs).
+# Lecture des bases pour les extractions de référence : rôle backup_ro (BACKUP_DB_PWD), utilisateur Mongo backup.
+# Mémoire : SPARK_DRIVER_MEMORY (mode local, le driver fait tout) : 512m pour l'ingestion continue, 1g pour les
+#   jobs batch. Volume ivycache : les jars de SPARK_PACKAGES ne sont téléchargés qu'une fois, pas à chaque
+#   recréation des conteneurs (effacé par make reset).
+x-logging: &logging
+  driver: fluentd
+  options: { fluentd-address: "localhost:${FLUENT_BIT_PORT:-24224}", fluentd-async: "true", tag: "docker.{{.Name}}" }
+
+x-lake: &lake
+  image: watchstore/lake:dev           # construite par spark-streaming (data/spark-streaming/compose.yaml) : un seul build
+  logging: *logging
+  environment: &lake-env
+    TZ: ${TZ}            # dates « hier » du cron et partitions du lake au même fuseau (data/lakehouse/jobs/common.py)
+    MINIO_ENDPOINT: http://minio:9000
+    MINIO_LAKE_KEY: ${MINIO_ROOT_USER}
+    MINIO_LAKE_SECRET: ${MINIO_ROOT_PASSWORD}
+    KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP}
+    PII_HASH_SECRET: ${PII_HASH_SECRET}
+    BACKUP_DB_PWD: ${BACKUP_DB_PWD}
+    MONGO_BACKUP_URI: mongodb://backup:${MONGO_BACKUP_PWD}@mongo:27017/?replicaSet=rs0&authSource=admin
+
+services:
+  lake-ingest:         # ingestion continue Kafka > zone raw (attend tant que le job n'est pas écrit)
+    <<: *lake
+    profiles: [lake]
+    restart: unless-stopped
+    depends_on: { minio-init: { condition: service_completed_successfully }, kafka-init: { condition: service_completed_successfully } }
+    environment:
+      <<: *lake-env
+      SPARK_DRIVER_MEMORY: 512m      # flux continu à faible débit
+    volumes: ["ivycache:/tmp/.ivy2"]
+    command: ["bash", "-c", "if [ -f jobs/raw_ingest.py ]; then ./run-job.sh raw_ingest.py; else echo 'data/lakehouse/jobs/raw_ingest.py absent : en attente'; sleep infinity; fi"]
+
+  lake-batch:          # conteneur au repos dans lequel le cron lance les jobs batch
+    <<: *lake
+    profiles: [lake]
+    restart: unless-stopped
+    command: ["sleep", "infinity"]
+    environment:
+      <<: *lake-env
+      SPARK_DRIVER_MEMORY: 1g        # jobs batch (cron, make lake-job) : un seul à la fois
+    volumes:
+      - ./docs/lake/out:/opt/lake/out     # page HTML du catalogue de données
+      - ivycache:/tmp/.ivy2
+
+  cron:                # planification des jobs batch : data/cron/ofelia.ini
+    profiles: [lake]
+    image: mcuadros/ofelia:${OFELIA_VERSION}
+    restart: unless-stopped
+    logging: *logging
+    command: daemon --config=/etc/ofelia.ini
+    environment: { TZ: "${TZ}" }   # horaires de ofelia.ini à l'heure locale (UTC sans cette variable)
+    depends_on: [lake-batch]
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro", "./data/cron/ofelia.ini:/etc/ofelia.ini:ro"]
+
+volumes:
+  ivycache:

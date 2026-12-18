@@ -1,0 +1,389 @@
+# Contrat OpenAPI 3.1 du service Shop (services/shop-service, Python FastAPI) : API publique de la boutique en ligne.
+# Appelée par le navigateur (ui/storefront/src/api.ts) sous /api, relayée par le Nginx du conteneur storefront
+# (STOREFRONT_PORT, 8090) ; PAS de route Traefik, PAS de JWT : comptes clients facultatifs en cookie ws_session.
+# Routes : /config, /products, /products/{product_id}, /account/register|login|logout|me|orders, /checkout,
+#          /orders/lookup. Chaque chemin redéclare son serveur (servers au niveau du chemin) pour que la vue fusionnée
+#          « Toutes les API » de Swagger (gateway/swagger/merge_contracts.py, serveur global 8080/v1) appelle bien 8090/api.
+# Erreurs métier au format commun {code, message, trace_id} (libs/python errors.py) ; 422 de validation au format
+# FastAPI {detail: [...]}.
+# Consommé par : services/shop-service/app/schemas/contract_models.py (modèles générés par `make gen`, comparés en CI, non importés),
+#   Swagger UI, ci/validate_contracts.py. Les types du storefront sont écrits à la main (ui/storefront/src/api.ts).
+# Changement incompatible : créer shop.v2.yaml plutôt que modifier ce fichier.
+openapi: 3.1.0
+info:
+  title: WatchStore Shop API
+  version: 1.0.0
+  description: |
+    Façade marchande : catalogue (produits actifs), comptes clients facultatifs, commande et paiement, suivi.
+    Le navigateur ne reçoit jamais de jeton de la plateforme : shop appelle Catalog, Inventory, Orders et Dashboard
+    avec le compte technique svc-web (scopes orders:create, fraud:read), dont la clé reste côté serveur.
+    Limite de débit en mémoire par action (checkout, register, login, lookup), fenêtre glissante de 10 minutes :
+    20 par adresse IP (X-Real-IP) et 8 par e-mail ; au-delà 429 TOO_MANY_ATTEMPTS avec Retry-After: 120.
+    Un service interne injoignable, en 5xx ou disjoncteur ouvert donne 503 DEPENDENCY_UNAVAILABLE (Retry-After).
+servers:
+  - url: http://localhost:8090/api   # Nginx du storefront, location /api/ relayée vers http://shop:8000/api/
+security: []
+tags:
+  - name: catalogue
+  - name: account
+  - name: checkout
+paths:
+  /config:
+    servers: [ { url: http://localhost:8090/api } ]
+    get:
+      tags: [catalogue]
+      summary: Mode de paiement à afficher (champ carte Stripe de test ou formulaire simulé)
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/ShopConfig' } } }
+  /products:
+    servers: [ { url: http://localhost:8090/api } ]
+    get:
+      tags: [catalogue]
+      summary: Liste des montres en vente (statut ACTIVE seulement, 100 au plus)
+      description: Lit le Catalogue en GraphQL (products, filtre status ACTIVE).
+      parameters:
+        - { name: category, in: query, description: "insensible à la casse (passée en majuscules)", schema: { type: string, examples: [automatique] } }
+        - { name: search, in: query, description: "texte libre, tronqué à 80 caractères", schema: { type: string } }
+        - { name: sort, in: query, description: "valeur inconnue = nouveautes", schema: { type: string, enum: [nouveautes, prix-croissant, prix-decroissant, nom], default: nouveautes } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/ProductList' } } }
+        '502': { $ref: '#/components/responses/CatalogError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /products/{product_id}:
+    servers: [ { url: http://localhost:8090/api } ]
+    get:
+      tags: [catalogue]
+      summary: Fiche d'une montre en vente, avec le stock disponible (somme des trois entrepôts)
+      parameters:
+        - { name: product_id, in: path, required: true, schema: { type: string, examples: [WS-000001] } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/ProductDetail' } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '502': { $ref: '#/components/responses/CatalogError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /account/register:
+    servers: [ { url: http://localhost:8090/api } ]
+    post:
+      tags: [account]
+      summary: Créer un compte client et ouvrir une session (cookie ws_session)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/RegisterRequest' } } }
+      responses:
+        '201':
+          description: Compte créé, session ouverte
+          headers: { Set-Cookie: { $ref: '#/components/headers/SessionCookie' } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Profile' } } }
+        '409':
+          description: EMAIL_TAKEN (un compte existe déjà avec cet e-mail)
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyAttempts' }
+  /account/login:
+    servers: [ { url: http://localhost:8090/api } ]
+    post:
+      tags: [account]
+      summary: Se connecter (ouvre une session, cookie ws_session)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/LoginRequest' } } }
+      responses:
+        '200':
+          description: Session ouverte
+          headers: { Set-Cookie: { $ref: '#/components/headers/SessionCookie' } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Profile' } } }
+        '401':
+          description: BAD_CREDENTIALS (même message que le compte existe ou non)
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyAttempts' }
+  /account/logout:
+    servers: [ { url: http://localhost:8090/api } ]
+    post:
+      tags: [account]
+      summary: Fermer la session (supprimée en base, cookie effacé) ; sans cookie, ne fait rien
+      security: [ {}, { sessionCookie: [] } ]
+      responses:
+        '204': { description: Session fermée }
+  /account/me:
+    servers: [ { url: http://localhost:8090/api } ]
+    get:
+      tags: [account]
+      summary: Profil du client connecté
+      security: [ { sessionCookie: [] } ]
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/Profile' } } }
+        '401': { $ref: '#/components/responses/NotSignedIn' }
+  /account/orders:
+    servers: [ { url: http://localhost:8090/api } ]
+    get:
+      tags: [account]
+      summary: Historique complet des commandes du client connecté (rattachées par e-mail, invité compris)
+      description: |
+        Toutes les commandes du client Orders portant l'e-mail du compte, de la plus récente à la plus ancienne
+        (pages de 100 d'Orders suivies par next_cursor, 5 000 au plus). Liste vide si aucun client n'a cet e-mail.
+      security: [ { sessionCookie: [] } ]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/OrderSummary' } }
+        '401': { $ref: '#/components/responses/NotSignedIn' }
+        '502': { $ref: '#/components/responses/OrderError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /checkout:
+    servers: [ { url: http://localhost:8090/api } ]
+    post:
+      tags: [checkout]
+      summary: Commander et payer (invité ou client connecté)
+      description: |
+        0. Carte refusée 3 fois en 30 min (même empreinte, quel que soit l'e-mail) > 403 CARD_BLOCKED pendant 30 min.
+        1. Limite de débit (IP et e-mail). 2. Client Orders retrouvé par e-mail, créé s'il n'existe pas.
+        3. État de fraude lu au Dashboard : client bloqué (alerte fraud_* critique récente) > 403 PAYMENT_BLOCKED, sans
+        appel à la Saga. 4. POST /v1/orders d'Orders avec Idempotency-Key web-<checkout_id> : le même checkout_id
+        renvoie toujours la même commande (double clic, rechargement, nouvel essai après une 503), sans second débit.
+        Le numéro de carte n'est jamais transmis : card_last4 + card_fingerprint (simulation) ou stripe_payment_method.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CheckoutRequest' } } }
+      responses:
+        '201':
+          description: Commande payée
+          content: { application/json: { schema: { $ref: '#/components/schemas/CheckoutResult' } } }
+        '202':
+          description: Commande enregistrée, paiement en cours de finalisation (réconciliation d'Orders)
+          content: { application/json: { schema: { $ref: '#/components/schemas/CheckoutResult' } } }
+        '402':
+          description: PAYMENT_REFUSED (carte refusée ; une nouvelle tentative exige un nouveau checkout_id)
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '403':
+          description: PAYMENT_BLOCKED (client bloqué par la détection de fraude) ou CARD_BLOCKED (carte refusée 3 fois en 30 min)
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '409':
+          description: INSUFFICIENT_STOCK, PRODUCT_UNAVAILABLE, IDEMPOTENCY_IN_PROGRESS, ou autre code de conflit d'Orders
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyAttempts' }
+        '502':
+          description: CUSTOMER_ERROR (client non enregistré) ou ORDER_ERROR (réponse inattendue d'Orders)
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /orders/lookup:
+    servers: [ { url: http://localhost:8090/api } ]
+    get:
+      tags: [checkout]
+      summary: Suivi d'une commande sans compte (l'e-mail ET la référence doivent correspondre)
+      description: Cherche la référence dans toutes les commandes du client (pages d'Orders suivies jusqu'à la trouver).
+      parameters:
+        - { name: email, in: query, required: true, schema: { type: string } }
+        - { name: ref, in: query, required: true, description: "insensible à la casse et aux espaces autour", schema: { type: string, examples: [WS-2026-000123] } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/OrderTracking' } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyAttempts' }
+        '502': { $ref: '#/components/responses/OrderError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+components:
+  securitySchemes:
+    sessionCookie: { type: apiKey, in: cookie, name: ws_session, description: "Jeton opaque de session (HttpOnly, SameSite=Lax, 30 jours)" }
+  headers:
+    SessionCookie:
+      description: "ws_session=<jeton> ; HttpOnly ; SameSite=Lax ; Path=/ ; Max-Age=2592000 (Secure si COOKIE_SECURE=true)"
+      schema: { type: string }
+  responses:
+    NotFound:
+      description: NOT_FOUND
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotSignedIn:
+      description: NOT_SIGNED_IN (cookie absent, inconnu ou session expirée)
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    TooManyAttempts:
+      description: TOO_MANY_ATTEMPTS (limite de débit par IP ou par e-mail, fenêtre de 10 minutes)
+      headers: { Retry-After: { schema: { type: integer, examples: [120] } } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    CatalogError:
+      description: CATALOG_ERROR (réponse 4xx ou erreurs GraphQL du Catalogue)
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    OrderError:
+      description: ORDER_ERROR (réponse inattendue d'Orders)
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    DependencyUnavailable:
+      description: DEPENDENCY_UNAVAILABLE (Auth, Catalog, Inventory, Orders ou Dashboard injoignable, en 5xx, ou disjoncteur ouvert)
+      headers: { Retry-After: { schema: { type: integer } } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    ValidationError:
+      description: Paramètre ou corps invalide (format FastAPI, champ detail)
+  schemas:
+    Error:
+      type: object
+      required: [code, message, trace_id]
+      properties:
+        code: { type: string, examples: [PAYMENT_REFUSED] }
+        message: { type: string, description: "message en français, affichable au client" }
+        trace_id: { type: string, description: Identifiant OpenTelemetry pour retrouver l'appel dans Jaeger }
+    ShopConfig:
+      type: object
+      required: [stripe_publishable_key, payment_provider]
+      properties:
+        stripe_publishable_key: { type: [string, 'null'], description: "clé publique Stripe de TEST (pk_test_...), null en simulation" }
+        payment_provider: { type: string, enum: [stripe, simulation] }
+    Money:
+      type: object
+      properties:
+        cents: { type: integer }
+        currency: { type: string, examples: [EUR] }
+    ProductImage:
+      type: object
+      properties:
+        role: { type: string, enum: [MAIN, DIAL, SIDE, STRAP, LIFESTYLE] }
+        alt: { type: [string, 'null'] }
+        url: { type: string, description: URL de l'image en 1 200 px de large }
+    Product:
+      type: object
+      description: Champs GraphQL du Catalogue (contracts/graphql/catalog.v1.graphql), transmis tels quels.
+      required: [productId, name]
+      properties:
+        productId: { type: string, pattern: '^WS-[0-9]{6}$' }
+        name: { type: string }
+        brand: { type: string }
+        collectionName: { type: [string, 'null'] }
+        category: { type: string, enum: [AUTOMATIQUE, QUARTZ, CONNECTEE, BRACELET] }
+        gender: { type: [string, 'null'] }
+        description: { type: [string, 'null'] }
+        tags: { type: array, items: { type: string } }
+        price: { $ref: '#/components/schemas/Money' }
+        currentPrice: { $ref: '#/components/schemas/Money' }
+        images: { type: array, items: { $ref: '#/components/schemas/ProductImage' } }
+        attributes:
+          type: object
+          description: "Attributs propres au type de montre ; __typename = AutomaticAttributes, QuartzAttributes, SmartAttributes ou StrapAttributes"
+          additionalProperties: true
+    ProductList:
+      type: object
+      required: [items, total]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Product' } }
+        total: { type: integer, description: nombre total de produits correspondants (totalCount du Catalogue) }
+    ProductDetail:
+      allOf:
+        - $ref: '#/components/schemas/Product'
+        - type: object
+          required: [available]
+          properties:
+            status: { type: string, enum: [ACTIVE] }
+            available: { type: integer, minimum: 0, description: "stock disponible, somme des entrepôts (0 si le Stock ne répond pas en 200)" }
+    RegisterRequest:
+      type: object
+      required: [email, password, first_name, last_name]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 10, maxLength: 200 }
+        first_name: { type: string, minLength: 1, maxLength: 80 }
+        last_name: { type: string, minLength: 1, maxLength: 80 }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, maxLength: 200 }
+    Profile:
+      type: object
+      required: [email, first_name, last_name, created_at]
+      properties:
+        email: { type: string, description: en minuscules }
+        first_name: { type: string }
+        last_name: { type: string }
+        created_at: { type: string, format: date-time }
+    CheckoutLine:
+      type: object
+      required: [product_id, quantity]
+      properties:
+        product_id: { type: string, pattern: '^WS-[0-9]{6}$' }
+        quantity: { type: integer, minimum: 1, maximum: 10 }
+    CardPayment:
+      type: object
+      description: "Simulation : card_last4 + card_fingerprint (SHA-256 du numéro calculé par le navigateur). Stripe : stripe_payment_method."
+      properties:
+        method: { type: string, enum: [card], default: card }
+        card_last4: { type: [string, 'null'], pattern: '^[0-9]{4}$' }
+        card_fingerprint: { type: [string, 'null'], pattern: '^[0-9a-f]{64}$' }
+        stripe_payment_method: { type: [string, 'null'], pattern: '^pm_[A-Za-z0-9_]{1,250}$' }
+    CheckoutRequest:
+      type: object
+      required: [checkout_id, email, first_name, last_name, shipping, lines, payment]
+      properties:
+        checkout_id: { type: string, format: uuid, description: "une valeur par tentative de paiement, générée par le navigateur (clé d'idempotence)" }
+        email: { type: string, format: email }
+        first_name: { type: string, minLength: 1, maxLength: 80 }
+        last_name: { type: string, minLength: 1, maxLength: 80 }
+        country_code: { type: string, pattern: '^[A-Z]{2}$', default: FR }
+        phone: { type: [string, 'null'], maxLength: 30 }
+        shipping:
+          type: object
+          description: Adresse de livraison, remise au livreur
+          required: [address, postal_code, city]
+          properties:
+            address: { type: string, minLength: 3, maxLength: 200 }
+            postal_code: { type: string, pattern: '^[0-9A-Za-z -]{2,12}$' }
+            city: { type: string, minLength: 1, maxLength: 80 }
+        lines: { type: array, minItems: 1, maxItems: 20, items: { $ref: '#/components/schemas/CheckoutLine' } }
+        payment: { $ref: '#/components/schemas/CardPayment' }
+    CheckoutResult:
+      type: object
+      required: [order_id, order_ref, status, total_cents]
+      properties:
+        order_id: { type: string, format: uuid }
+        order_ref: { type: string, examples: [WS-2026-000123] }
+        status: { type: string, examples: [paid] }
+        total_cents: { type: integer }
+    OrderSummary:
+      type: object
+      required: [order_id, order_ref, status, total_cents, currency, created_at]
+      properties:
+        order_id: { type: string, format: uuid }
+        order_ref: { type: string, examples: [WS-2026-000123] }
+        status: { type: string, examples: [paid] }
+        total_cents: { type: integer }
+        currency: { type: string, examples: [EUR] }
+        created_at: { type: string, format: date-time }
+    OrderTracking:
+      type: object
+      description: Sous-ensemble de la commande d'Orders (GET /v1/orders/{order_id}) ; lines et history transmis tels quels.
+      properties:
+        order_ref: { type: string }
+        status: { type: string }
+        total_cents: { type: integer }
+        currency: { type: string }
+        created_at: { type: string, format: date-time }
+        lines: { type: array, items: { type: object, additionalProperties: true } }
+        history: { type: array, items: { type: object, additionalProperties: true } }
+        ship_address: { type: [string, 'null'] }
+        ship_postal_code: { type: [string, 'null'] }
+        ship_city: { type: [string, 'null'] }
+        delivery:
+          description: Dernière livraison ; code (4 chiffres) à donner au livreur, seulement tant qu'elle est en cours
+          oneOf:
+            - type: 'null'
+            - type: object
+              properties:
+                status: { type: string, enum: [assigned, delivered, failed, locked] }
+                courier_name: { type: [string, 'null'] }
+                code: { type: [string, 'null'], pattern: '^[0-9]{4}$' }
+                assigned_at: { type: string, format: date-time }
+                closed_at: { type: [string, 'null'], format: date-time }

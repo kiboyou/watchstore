@@ -1,0 +1,5 @@
+# Fichiers non suivis du front : types générés par scripts/gen-api.mjs (src/api/generated/),
+# dépendances npm (node_modules/) et sortie de `vite build` (dist/).
+src/api/generated/
+node_modules/
+dist/

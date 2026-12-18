@@ -1,0 +1,64 @@
+# Service auth (Python / FastAPI). Créé depuis scripts/templates ; inclus par compose.yaml à la racine.
+# Chemins relatifs à la racine du dépôt (project_directory: . dans l'inclusion).
+# Routes : /v1/auth sans jeton (login, token, refresh, verify) mais limitées en fréquence ; /v1/admin avec jeton.
+# Image : docker/images/python (commune à tous les services Python), code copié depuis services/auth-service/app.
+# Dépend de : PostgreSQL (schéma auth, rôle svc_auth), Redis (compteur de tentatives), Fluent Bit (pilote de logs).
+# Seul conteneur à monter la clé PRIVÉE secrets/jwt_private.pem ; tous les autres ne montent que la clé publique.
+# FORWARDED_ALLOW_IPS : lu par uvicorn (lancé avec --proxy-headers par l'image) ; sans lui, request.client.host serait
+# l'IP de Traefik et la limite de connexion porterait sur « email + IP de Traefik » au lieu de l'IP du client.
+# Les données de démonstration sont créées par le conteneur seed-auth (tools/compose.yaml), même image.
+x-logging: &logging
+  driver: fluentd
+  options: { fluentd-address: "localhost:${FLUENT_BIT_PORT:-24224}", fluentd-async: "true", tag: "docker.{{.Name}}" }
+
+services:
+  auth:
+    build:
+      context: .
+      dockerfile: services/auth-service/Dockerfile
+      args: { SERVICE_DIR: services/auth-service, PYTHON_VERSION: "${PYTHON_VERSION}", PHP_FRANKENPHP_VERSION: "${PHP_FRANKENPHP_VERSION}" }
+    image: watchstore/auth:dev
+    restart: unless-stopped
+    # uid de l'hôte : la clé privée (secrets/, chmod 600) reste lisible avec Docker Linux natif,
+    # qui conserve les droits des fichiers montés. HOST_UID est à définir si votre uid n'est pas 1000.
+    user: "${HOST_UID:-1000}"
+    logging: *logging
+    depends_on:
+      fluent-bit: { condition: service_started }
+      redis: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+    environment:
+      SERVICE_NAME: auth
+      LOG_LEVEL: ${LOG_LEVEL}
+      TZ: ${TZ}
+      DATABASE_URL: postgresql://svc_auth:${AUTH_DB_PWD}@postgres:5432/${POSTGRES_DB}
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public.pem
+      OTLP_ENDPOINT: ${OTLP_ENDPOINT}
+      AUTH_URL: ${AUTH_URL}
+      REDIS_URL: redis://redis:6379/0
+      JWT_PRIVATE_KEY_PATH: /run/secrets/jwt_private.pem
+      JWT_ACCESS_TTL_SECONDS: ${JWT_ACCESS_TTL_SECONDS}
+      DEMO_PASSWORD: ${DEMO_PASSWORD}
+      SVC_ORDERS_API_KEY: ${SVC_ORDERS_API_KEY}
+      SVC_CATALOG_API_KEY: ${SVC_CATALOG_API_KEY}
+      SVC_WEB_API_KEY: ${SVC_WEB_API_KEY}
+      # uvicorn fait confiance à X-Forwarded-For quel que soit l'émetteur : auth n'a aucun port publié (seuls Traefik et
+      # les conteneurs du réseau l'atteignent) et Traefik, sans forwardedHeaders.trustedIPs, remplace l'en-tête du client.
+      FORWARDED_ALLOW_IPS: "*"
+    volumes:
+      - ./secrets/jwt_public.pem:/run/secrets/jwt_public.pem:ro
+      - ./secrets/jwt_private.pem:/run/secrets/jwt_private.pem:ro   # seul Auth possède la clé privée
+    labels:
+      watchstore.language: python
+      # Gateway : la route publique et la vérification du jeton (ForwardAuth vers Auth)
+      traefik.enable: "true"
+      traefik.http.routers.auth-public.rule: "PathPrefix(`/v1/auth`)"
+      traefik.http.routers.auth-public.middlewares: rate-limit@file
+      traefik.http.routers.auth-public.service: auth
+      traefik.http.routers.auth-admin.rule: "PathPrefix(`/v1/admin`)"
+      traefik.http.routers.auth-admin.middlewares: api-chain@file
+      traefik.http.routers.auth-admin.service: auth
+      traefik.http.services.auth.loadbalancer.server.port: "8000"
+      # Prometheus découvre le service grâce à ces labels
+      prometheus.scrape: "true"
+      prometheus.port: "8000"

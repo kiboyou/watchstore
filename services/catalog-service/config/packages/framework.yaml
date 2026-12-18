@@ -1,0 +1,10 @@
+# Configuration du FrameworkBundle Symfony du service catalog.
+# Entrée : APP_SECRET (valeur CATALOG_APP_SECRET du .env, posée par services/catalog-service/compose.yaml).
+# - http_method_override: false : pas de méthode HTTP simulée par le paramètre _method ;
+# - handle_all_throwables : toute erreur PHP passe par kernel.exception (AccessDeniedListener, TelemetrySubscriber) ;
+# - php_errors.log : les erreurs PHP sont journalisées par Monolog (JSON sur la sortie standard).
+framework:
+  secret: '%env(APP_SECRET)%'
+  http_method_override: false
+  handle_all_throwables: true
+  php_errors: { log: true }

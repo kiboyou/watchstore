@@ -1,0 +1,541 @@
+# Contrat OpenAPI 3.1 du service Commandes (services/orders-service, Python FastAPI), orchestrateur de la Saga.
+# Routes : /orders (GET liste, POST création avec en-tête Idempotency-Key), /orders/{order_id},
+#          /orders/{order_id}/status (PATCH, machine à états), /order-lines/exists (appelé par le Catalogue),
+#          /customers (POST création, GET ?email= recherche ; compte svc-web du générateur de trafic et de la boutique).
+# Sorties : commandes et clients ; chaque écriture ajoute un événement dans orders.outbox (watchstore.orders.v1,
+#           et watchstore.shipments.v1 pour shipment_created). Codes Saga : 201, 202, 402, 409, 502, 503.
+# GET /orders : pagination par curseur (next_cursor opaque, tri created_at puis order_id décroissants).
+# Consommé par : services/orders-service/app/schemas/contract_models.py (CreateOrderRequest, StatusChangeRequest... générés,
+#   comparés en CI), ui/console/scripts/gen-api.mjs (src/api/generated/orders.ts), Swagger UI, ci/validate_contracts.py.
+# Remarque : la description cite schemathesis ; .github/workflows/ci.yml ne lance pas schemathesis à ce jour.
+openapi: 3.1.0
+info:
+  title: WatchStore Orders API
+  version: 1.0.0
+  description: |
+    Service Commandes (orchestrateur de la Saga commande -> stock -> paiement).
+    Contract-first : ce fichier est écrit avant le code et testé en CI (schemathesis).
+servers:
+  - url: http://localhost:8080/v1   # via la gateway Traefik, routage par préfixe de chemin
+security:
+  - bearerAuth: []
+tags:
+  - name: orders
+  - name: customers
+  - name: deliveries
+paths:
+  /orders:
+    get:
+      tags: [orders]
+      summary: Liste paginée des commandes récentes (onglet Commandes)
+      description: |
+        Rôles : admin, analyst, logistics, service_account.
+        Tri du plus récent au plus ancien (created_at puis order_id). Sans from, les 30 derniers jours ; avec
+        customer_id, tout l'historique du client. Pagination par curseur : passer next_cursor de la page précédente
+        dans cursor (mêmes filtres) ; next_cursor vaut null sur la dernière page.
+      parameters:
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/OrderStatus' } }
+        - { name: customer_id, in: query, schema: { type: string, format: uuid } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: cursor, in: query, description: Valeur opaque next_cursor de la page précédente, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/OrderSummary' } }
+                  next_cursor: { type: [string, 'null'], description: "Curseur de la page suivante, null sur la dernière page" }
+        '422':
+          description: Paramètre invalide, ou INVALID_CURSOR (curseur illisible)
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [orders]
+      summary: Créer une commande (déclenche la Saga)
+      description: |
+        Rôles : admin, service_account (le site marchand appelle avec un compte technique).
+        La commande et ses lignes sont enregistrées dans une seule transaction.
+        Étapes : prix (Catalogue) -> réservation (Stock) -> paiement (Paiement).
+        Si le paiement échoue, la réservation est libérée et le statut passe à payment_failed.
+
+        Idempotence : un rejeu avec la même Idempotency-Key et le même corps renvoie le code HTTP et le
+        corps de la PREMIÈRE réponse (201, 202, 402, 409, 502 ou 503), avec l'en-tête Idempotent-Replayed: true.
+        Une requête concurrente reçue pendant le traitement de la première reçoit 409 IDEMPOTENCY_IN_PROGRESS
+        (avec Retry-After) : elle ne patiente pas et ne crée rien. Seule exception au « code d'origine » : une
+        réponse 202 est remplacée par le résultat final dès que la réconciliation a finalisé la commande.
+        Une erreur survenue avant l'enregistrement de la commande (catalogue indisponible, produit inactif)
+        n'est pas mémorisée : la même clé peut être réessayée.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Même clé = même résultat, la commande n'est jamais créée deux fois.
+          schema: { type: string, minLength: 8, maxLength: 64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateOrderRequest' }
+            example:
+              customer_id: 3f1c2b8e-6c1d-4c3e-9a51-2b7b0f8f2a10
+              lines: [ { product_id: WS-000001, quantity: 1 } ]
+              payment: { method: card, card_last4: '4242' }
+      responses:
+        '201':
+          description: Commande payée (ou rejeu d'une commande payée)
+          headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } }
+        '202':
+          description: |
+            Paiement capturé mais confirmation du stock en attente (Stock injoignable). La commande reste
+            pending ; la réconciliation la passe à paid dans les minutes qui suivent.
+          headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } }
+        '402':
+          description: Paiement refusé. La commande existe avec le statut payment_failed et le stock a été rendu.
+          headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } }
+        '409':
+          description: |
+            Codes : INSUFFICIENT_STOCK (stock insuffisant, commande cancelled), PRODUCT_UNAVAILABLE (produit inconnu
+            ou inactif, rien n'est créé), IDEMPOTENCY_IN_PROGRESS (une requête avec la même clé est en cours ;
+            réessayer après Retry-After secondes), RESERVATION_EXPIRED (rejeu d'une commande annulée par la réconciliation).
+          headers: { Retry-After: { schema: { type: integer }, description: Seulement avec IDEMPOTENCY_IN_PROGRESS } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '422':
+          description: Corps invalide, ou IDEMPOTENCY_KEY_REUSED (même clé déjà utilisée avec un autre corps)
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '502':
+          description: |
+            UNEXPECTED_RESPONSE : le Stock ou le Paiement a répondu par un code inattendu (4xx autre que 409 pour le
+            Stock, autre que 402 pour le Paiement : droits, validation...). Rien n'a été débité ; la commande est
+            cancelled (Stock) ou payment_failed (Paiement, réservation rendue).
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '503':
+          description: |
+            Un service dépendant est indisponible (circuit breaker ouvert). Rien n'a été débité ; si la commande
+            était déjà enregistrée elle est cancelled ou payment_failed, et la réservation éventuelle est rendue.
+          headers: { Retry-After: { schema: { type: integer } } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  /orders/{order_id}:
+    get:
+      tags: [orders]
+      summary: Détail d'une commande avec ses lignes et l'historique des statuts
+      parameters:
+        - { name: order_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /orders/{order_id}/status:
+    patch:
+      tags: [orders]
+      summary: Passer en préparation ou annuler
+      description: |
+        Rôles : admin, logistics. Transitions manuelles contrôlées (machine à états) :
+        paid -> preparing | cancelled ; preparing -> cancelled. shipped et delivered ne se posent PAS ici :
+        shipped quand la logistique confie la commande à un livreur (POST /deliveries), delivered quand le livreur
+        valide avec le code du client (POST /deliveries/{delivery_id}/confirm) ; sinon 409 INVALID_STATUS_TRANSITION.
+        pending, paid et payment_failed sont posés par la Saga (ou la réconciliation), jamais à la main ;
+        delivered, cancelled et payment_failed sont terminaux. Une annulation exige un motif (reason) ; elle
+        publie order_cancelled avec refund_required=true (le remboursement et le retour en stock se traitent hors API).
+        Statut, historique et événements sont écrits dans une seule transaction (outbox) : order_status_changed
+        (ou order_cancelled) vers watchstore.orders.v1 et, au passage à shipped, shipment_created vers
+        watchstore.shipments.v1. Action journalisée dans l'audit.
+      parameters:
+        - { name: order_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StatusChangeRequest' }
+            example: { to_status: shipped, reason: 'Colis remis au transporteur' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: INVALID_STATUS_TRANSITION (transition interdite depuis le statut courant)
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '422':
+          description: Corps invalide, ou REASON_REQUIRED (annulation sans motif)
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /order-lines/exists:
+    get:
+      tags: [orders]
+      summary: Un produit a-t-il déjà été commandé ? (appelé par le Catalogue avant une suppression)
+      description: "Rôles : service_account (svc-catalog), admin"
+      parameters:
+        - { name: product_id, in: query, required: true, schema: { type: string, pattern: '^WS-[0-9]{6}$' } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { type: object, properties: { ordered: { type: boolean } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /customers:
+    get:
+      tags: [customers]
+      summary: Rechercher un client par e-mail (boutique)
+      description: |
+        Rôles : admin, service_account (scope orders:create). L'e-mail est comparé sans espaces et en minuscules.
+        La boutique s'en sert pour rattacher les commandes d'un invité ou d'un compte au même client.
+      parameters:
+        - { name: email, in: query, required: true, schema: { type: string } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Customer' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [customers]
+      summary: Créer un client du site
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, first_name, last_name]
+              properties:
+                email: { type: string, format: email }
+                first_name: { type: string }
+                last_name: { type: string }
+                phone: { type: string }
+                country_code: { type: string, minLength: 2, maxLength: 2 }
+      responses:
+        '201': { description: Créé }
+        '409': { description: Email déjà utilisé }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /couriers:
+    get:
+      tags: [deliveries]
+      summary: Livreurs et leurs livraisons en cours
+      description: "Rôles : admin, logistics."
+      parameters:
+        - { name: active, in: query, required: false, schema: { type: boolean }, description: Seulement les livreurs actifs }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Courier' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [deliveries]
+      summary: Enregistrer le profil d'un livreur (son compte Auth, rôle courier, est créé avant par POST /admin/users)
+      description: "Rôles : admin, logistics. courier_id = user_id renvoyé par Auth."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [courier_id, name]
+              properties:
+                courier_id: { type: string, format: uuid }
+                name: { type: string, minLength: 1, maxLength: 80 }
+                phone: { type: [string, 'null'], maxLength: 30 }
+                zone: { type: [string, 'null'], maxLength: 80 }
+      responses:
+        '201': { description: Créé, content: { application/json: { schema: { $ref: '#/components/schemas/Courier' } } } }
+        '409':
+          description: COURIER_EXISTS
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /couriers/{courier_id}:
+    patch:
+      tags: [deliveries]
+      summary: Activer ou désactiver un livreur (un livreur inactif ne reçoit plus de livraison)
+      description: "Rôles : admin, logistics."
+      parameters:
+        - { name: courier_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [active], properties: { active: { type: boolean } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Courier' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /deliveries:
+    get:
+      tags: [deliveries]
+      summary: Livraisons (les plus récentes d'abord), sans les codes clients
+      description: "Rôles : admin, analyst, logistics."
+      parameters:
+        - { name: status, in: query, required: false, schema: { $ref: '#/components/schemas/DeliveryStatus' } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 100 } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Delivery' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [deliveries]
+      summary: Confier une commande à un livreur
+      description: |
+        Rôles : admin, logistics. Commande paid ou preparing (première attribution, elle passe à shipped et publie
+        shipment_created), ou shipped dont la dernière livraison a échoué ou est verrouillée (réattribution).
+        Un code à 4 chiffres est tiré au hasard : le client le voit dans son suivi et le donne au livreur.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [order_id, courier_id]
+              properties:
+                order_id: { type: string, format: uuid }
+                courier_id: { type: string, format: uuid }
+      responses:
+        '201': { description: Attribuée, content: { application/json: { schema: { $ref: '#/components/schemas/Delivery' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: NOT_ASSIGNABLE (statut de la commande), ALREADY_ASSIGNED (livraison en cours), COURIER_INACTIVE
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /deliveries/mine:
+    get:
+      tags: [deliveries]
+      summary: Livraisons du livreur connecté (en cours, puis terminées des dernières 24 h)
+      description: "Rôle : courier. Adresse, téléphone et articles du client ; jamais le code."
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Delivery' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /deliveries/{delivery_id}/confirm:
+    post:
+      tags: [deliveries]
+      summary: Le livreur valide la remise avec le code donné par le client
+      description: |
+        Rôle : courier (seulement ses livraisons en cours). Code juste : livraison delivered et commande delivered
+        (order_status_changed). Code faux : 422 WRONG_CODE avec le nombre d'essais restants ; au 5e, la livraison
+        est verrouillée (423 DELIVERY_LOCKED) et la logistique doit la réattribuer.
+      parameters:
+        - { name: delivery_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, pattern: '^[0-9]{4}$' }
+                recipient_name: { type: [string, 'null'], maxLength: 80, description: Personne qui a reçu le colis }
+                note: { type: [string, 'null'], maxLength: 300 }
+      responses:
+        '200': { description: Livrée, content: { application/json: { schema: { $ref: '#/components/schemas/Delivery' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: NOT_OPEN (livraison déjà close)
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '422':
+          description: WRONG_CODE (code faux, essais restants dans le message)
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '423':
+          description: DELIVERY_LOCKED (5 codes faux)
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /deliveries/{delivery_id}/fail:
+    post:
+      tags: [deliveries]
+      summary: Le livreur déclare la livraison impossible (client absent, adresse introuvable...)
+      description: "Rôle : courier (ses livraisons en cours). La commande reste shipped ; la logistique la réattribue."
+      parameters:
+        - { name: delivery_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [reason], properties: { reason: { type: string, minLength: 3, maxLength: 300 } } }
+      responses:
+        '200': { description: Échec enregistré, content: { application/json: { schema: { $ref: '#/components/schemas/Delivery' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: NOT_OPEN
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT de 15 minutes émis par POST /v1/auth/login (claims sub, roles, exp).
+  headers:
+    IdempotentReplayed:
+      description: Présent (true) quand la réponse est le rejeu d'une requête déjà traitée avec la même Idempotency-Key
+      schema: { type: boolean }
+  responses:
+    Unauthorized:
+      description: Jeton absent, invalide ou expiré
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: Jeton valide mais rôle insuffisant
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: Ressource introuvable
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    ValidationError:
+      description: Corps de requête invalide
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  schemas:
+    OrderStatus:
+      type: string
+      enum: [pending, paid, preparing, shipped, delivered, payment_failed, cancelled]
+    CreateOrderRequest:
+      type: object
+      required: [customer_id, lines, payment]
+      properties:
+        customer_id: { type: string, format: uuid }
+        shipping:
+          type: [object, 'null']
+          description: Adresse de livraison (boutique) ; le pays est celui du client
+          required: [address, postal_code, city]
+          properties:
+            address: { type: string, minLength: 3, maxLength: 200 }
+            postal_code: { type: string, minLength: 2, maxLength: 12 }
+            city: { type: string, minLength: 1, maxLength: 80 }
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            type: object
+            required: [product_id, quantity]
+            properties:
+              product_id: { type: string, pattern: '^WS-[0-9]{6}$' }
+              quantity: { type: integer, minimum: 1, maximum: 10 }
+        payment:
+          type: object
+          required: [method]
+          properties:
+            method: { type: string, enum: [card, paypal, transfer] }
+            card_last4: { type: string, pattern: '^[0-9]{4}$' }
+            card_fingerprint:
+              type: string
+              pattern: '^[0-9a-f]{64}$'
+              description: Empreinte SHA-256 de la carte (calculée par la boutique), transmise au Paiement pour la détection de fraude
+            stripe_payment_method:
+              type: string
+              pattern: '^pm_[A-Za-z0-9_]{1,250}$'
+              description: Payment method Stripe (mode test) créé par la boutique ; sans lui, paiement simulé
+    StatusChangeRequest:
+      type: object
+      required: [to_status]
+      properties:
+        to_status: { type: string, enum: [preparing, shipped, delivered, cancelled] }
+        reason: { type: string, maxLength: 500, description: 'Motif libre, obligatoire pour cancelled' }
+    Customer:
+      type: object
+      required: [customer_id, email]
+      properties:
+        customer_id: { type: string, format: uuid }
+        email: { type: string, description: 'En minuscules' }
+        first_name: { type: string }
+        last_name: { type: string }
+        country_code: { type: string, minLength: 2, maxLength: 2 }
+        created_at: { type: string, format: date-time }
+    OrderLine:
+      type: object
+      properties:
+        product_id: { type: string }
+        product_name: { type: string }
+        unit_price_cents: { type: integer }
+        quantity: { type: integer }
+        line_total_cents: { type: integer }
+    StatusChange:
+      type: object
+      properties:
+        from_status: { type: [string, 'null'] }
+        to_status: { type: string }
+        reason: { type: [string, 'null'] }
+        changed_at: { type: string, format: date-time }
+    OrderSummary:
+      type: object
+      required: [order_id, order_ref, status, total_cents, created_at]
+      properties:
+        order_id: { type: string, format: uuid }
+        order_ref: { type: string, example: WS-2026-000123 }
+        customer_name: { type: string }
+        status: { $ref: '#/components/schemas/OrderStatus' }
+        total_cents: { type: integer }
+        currency: { type: string, example: EUR }
+        created_at: { type: string, format: date-time }
+    Order:
+      allOf:
+        - $ref: '#/components/schemas/OrderSummary'
+        - type: object
+          properties:
+            lines: { type: array, items: { $ref: '#/components/schemas/OrderLine' } }
+            history: { type: array, items: { $ref: '#/components/schemas/StatusChange' } }
+            reservation_id: { type: [string, 'null'], format: uuid }
+            payment_id: { type: [string, 'null'], format: uuid }
+            ship_address: { type: [string, 'null'] }
+            ship_postal_code: { type: [string, 'null'] }
+            ship_city: { type: [string, 'null'] }
+            delivery:
+              description: Dernière livraison de la commande ; code renseigné seulement pour un compte technique (boutique)
+              oneOf: [ { $ref: '#/components/schemas/Delivery' }, { type: 'null' } ]
+    DeliveryStatus: { type: string, enum: [assigned, delivered, failed, locked] }
+    Courier:
+      type: object
+      required: [courier_id, name, active]
+      properties:
+        courier_id: { type: string, format: uuid }
+        name: { type: string }
+        phone: { type: [string, 'null'] }
+        zone: { type: [string, 'null'] }
+        active: { type: boolean }
+        open_deliveries: { type: integer, description: Livraisons en cours }
+        delivered_today: { type: integer }
+    Delivery:
+      type: object
+      required: [delivery_id, order_id, order_ref, courier_id, status, assigned_at]
+      properties:
+        delivery_id: { type: string, format: uuid }
+        order_id: { type: string, format: uuid }
+        order_ref: { type: string }
+        courier_id: { type: string, format: uuid }
+        courier_name: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/DeliveryStatus' }
+        attempts: { type: integer }
+        assigned_at: { type: string, format: date-time }
+        closed_at: { type: [string, 'null'], format: date-time }
+        recipient_name: { type: [string, 'null'] }
+        note: { type: [string, 'null'] }
+        customer_name: { type: [string, 'null'] }
+        customer_phone: { type: [string, 'null'] }
+        ship_address: { type: [string, 'null'] }
+        ship_postal_code: { type: [string, 'null'] }
+        ship_city: { type: [string, 'null'] }
+        country_code: { type: [string, 'null'] }
+        items: { type: [integer, 'null'], description: Nombre d'articles }
+        code: { type: [string, 'null'], description: Seulement pour la boutique (compte technique), jamais pour le livreur }
+    Error:
+      type: object
+      required: [code, message, trace_id]
+      properties:
+        code: { type: string, example: INSUFFICIENT_STOCK }
+        message: { type: string }
+        trace_id: { type: string, description: Identifiant OpenTelemetry pour retrouver l'appel dans Jaeger }

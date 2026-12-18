@@ -1,0 +1,206 @@
+# Contrat OpenAPI 3.1 du service Stock (services/stock-service, Python FastAPI).
+# Routes : /warehouses, /inventory/{product_id} (GET, PUT), /inventory/low-stock,
+#          /reservations, /reservations/{reservation_id}/release et /confirm (étapes de la Saga, idempotentes).
+# Entrées : appels de Orders (compte svc-orders, scope inventory:reserve), du Catalogue (svc-catalog, inventory:init),
+#           du front (rôles admin, logistics...). Sorties : niveaux de stock, réservations ; chaque écriture produit
+#           un événement dans inventory.outbox, publié par Debezium sur watchstore.inventory.v1.
+# Consommé par : services/stock-service/app/schemas/contract_models.py (modèles Pydantic générés, comparés en CI),
+#   ui/console/scripts/gen-api.mjs (types src/api/generated/inventory.ts), Swagger UI, ci/validate_contracts.py.
+# Changement incompatible : créer inventory.v2.yaml.
+openapi: 3.1.0
+info:
+  title: WatchStore Inventory API
+  version: 1.0.0
+  description: Service Stock. Gère les entrepôts, les quantités, les réservations et leur compensation (Saga).
+servers:
+  - url: http://localhost:8080/v1
+security:
+  - bearerAuth: []
+paths:
+  /warehouses:
+    get:
+      summary: Entrepôts avec capacité et taux de remplissage courant
+      description: "Rôles : admin, analyst, logistics"
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Warehouse' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /inventory/{product_id}:
+    get:
+      summary: Stock d'un produit par entrepôt
+      description: "Rôles : admin, catalog_manager, analyst, logistics, service_account"
+      parameters: [ { $ref: '#/components/parameters/ProductId' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/StockLevel' } } } } }
+        '404': { description: Produit inconnu du stock }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      summary: Créer ou ajuster le stock d'un produit (réception, inventaire, création produit)
+      description: "Rôles : admin, logistics, service_account (svc-catalog lors de la création d'un produit)"
+      parameters: [ { $ref: '#/components/parameters/ProductId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [levels, reason]
+              properties:
+                reason: { type: string, enum: [reception, adjustment, return, initial] }
+                levels:
+                  type: array
+                  items:
+                    type: object
+                    required: [warehouse_id, on_hand]
+                    properties:
+                      warehouse_id: { type: string, pattern: '^WH-[A-Z]{3}$' }
+                      on_hand: { type: integer, minimum: 0 }
+                      reorder_threshold: { type: integer, minimum: 0 }
+                      expected_version: { type: integer, description: verrou optimiste }
+      responses:
+        '200': { description: OK }
+        '409': { description: Conflit de version ou on_hand inférieur au réservé }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /inventory/{product_id}/receipts:
+    post:
+      summary: Réceptionner des unités et les ajouter au stock d'un entrepôt
+      description: "Rôles : admin, logistics. L'ajout est atomique et écrit un mouvement de réception."
+      parameters: [ { $ref: '#/components/parameters/ProductId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StockReceiptRequest' }
+      responses:
+        '201':
+          description: Réception enregistrée et stock augmenté
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StockReceipt' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Entrepôt inconnu }
+  /inventory/low-stock:
+    get:
+      summary: Produits sous leur seuil de réapprovisionnement (onglet Vue d'ensemble)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/StockLevel' } } } } }
+  /reservations:
+    post:
+      summary: Réserver le stock d'une commande (tout ou rien)
+      description: |
+        Rôles : service_account (svc-orders), admin. Idempotent grâce à Idempotency-Key : un rejeu renvoie la
+        réservation existante avec son statut courant (active, confirmed, released ou expired).
+        Une réservation active non confirmée avant expires_at (15 min) est libérée automatiquement par la tâche
+        de fond du service (statut expired, stock rendu, événement stock_released avec reason=expired).
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [order_id, lines]
+              properties:
+                order_id: { type: string, format: uuid }
+                lines:
+                  type: array
+                  items:
+                    type: object
+                    required: [product_id, quantity]
+                    properties:
+                      product_id: { type: string }
+                      quantity: { type: integer, minimum: 1 }
+      responses:
+        '201': { description: Réservée, content: { application/json: { schema: { $ref: '#/components/schemas/Reservation' } } } }
+        '200': { description: 'Rejeu : même réservation renvoyée', content: { application/json: { schema: { $ref: '#/components/schemas/ReservationState' } } } }
+        '409': { description: 'Stock insuffisant : rien n''est réservé' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /reservations/{reservation_id}/release:
+    post:
+      summary: Compensation de la Saga, rend le stock réservé (idempotent)
+      parameters: [ { name: reservation_id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200':
+          description: Libérée, ou déjà terminée (le statut renvoyé est alors le statut courant, sans effet)
+          content: { application/json: { schema: { $ref: '#/components/schemas/ReservationState' } } }
+        '404': { description: Réservation inconnue }
+  /reservations/{reservation_id}/confirm:
+    post:
+      summary: Paiement réussi, la réservation devient une sortie de stock
+      description: |
+        Idempotent. Une réservation déjà released ou expired n'est PAS confirmée : le statut courant est renvoyé
+        et l'appelant (réconciliation des commandes) doit le vérifier.
+      parameters: [ { name: reservation_id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200':
+          description: Confirmée, ou déjà terminée (statut courant renvoyé, sans effet)
+          content: { application/json: { schema: { $ref: '#/components/schemas/ReservationState' } } }
+        '404': { description: Réservation inconnue }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    ProductId: { name: product_id, in: path, required: true, schema: { type: string, pattern: '^WS-[0-9]{6}$' } }
+  responses:
+    Unauthorized: { description: Jeton absent ou invalide }
+    Forbidden: { description: Rôle insuffisant }
+  schemas:
+    Warehouse:
+      type: object
+      properties:
+        warehouse_id: { type: string, example: WH-REI }
+        name: { type: string }
+        city: { type: string }
+        kind: { type: string, enum: [main, boutique, secure_vault] }
+        capacity_units: { type: integer }
+        units_on_hand: { type: integer }
+        fill_pct: { type: number }
+        status: { type: string, enum: [normal, saturation_proche] }
+    StockLevel:
+      type: object
+      properties:
+        product_id: { type: string }
+        warehouse_id: { type: string }
+        on_hand: { type: integer }
+        reserved: { type: integer }
+        available: { type: integer }
+        reorder_threshold: { type: integer }
+        version: { type: integer }
+    StockReceipt:
+      type: object
+      required: [product_id, warehouse_id, quantity_received, on_hand, available, version]
+      properties:
+        product_id: { type: string }
+        warehouse_id: { type: string }
+        quantity_received: { type: integer, minimum: 1 }
+        on_hand: { type: integer, minimum: 0 }
+        available: { type: integer, minimum: 0 }
+        version: { type: integer, minimum: 1 }
+    StockReceiptRequest:
+      type: object
+      required: [warehouse_id, quantity]
+      properties:
+        warehouse_id: { type: string, pattern: '^WH-[A-Z]{3}$', example: WH-REI }
+        quantity: { type: integer, minimum: 1, maximum: 100000 }
+    ReservationState:
+      type: object
+      required: [reservation_id, status]
+      properties:
+        reservation_id: { type: string, format: uuid }
+        status: { type: string, enum: [active, confirmed, released, expired] }
+    Reservation:
+      type: object
+      properties:
+        reservation_id: { type: string, format: uuid }
+        order_id: { type: string, format: uuid }
+        status: { type: string, enum: [active, confirmed, released, expired] }
+        expires_at: { type: string, format: date-time }

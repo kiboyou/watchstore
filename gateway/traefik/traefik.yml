@@ -1,0 +1,20 @@
+# gateway/traefik/traefik.yml : configuration statique de Traefik (--configFile=/etc/traefik/traefik.yml,
+# conteneur traefik toujours démarré, gateway/compose.yaml ; socket Docker monté pour la découverte).
+# Gateway : configuration statique. Les routes sont déclarées par les labels de chaque service.
+# Ports : web 8080 (publié sur GATEWAY_PORT), tableau de bord 8081 (publié sur TRAEFIK_DASHBOARD_PORT, 8085),
+# metrics 8082 (interne, collecté par Prometheus grâce aux labels prometheus.* du conteneur).
+# Traces OTLP vers otel-collector (profil obs) ; journaux d'accès et logs en JSON (Fluent Bit > Loki).
+entryPoints:
+  web: { address: ":8080" }
+  traefik: { address: ":8081" }         # tableau de bord Traefik (local uniquement)
+  metrics: { address: ":8082" }
+providers:
+  docker: { exposedByDefault: false }   # seuls les services avec traefik.enable=true sont exposés
+  file: { filename: /etc/traefik/dynamic.yml }
+api: { dashboard: true, insecure: true }
+metrics:
+  prometheus: { entryPoint: metrics, addRoutersLabels: true, addServicesLabels: true }
+tracing:
+  otlp: { grpc: { endpoint: "otel-collector:4317", insecure: true } }
+accessLog: { format: json }
+log: { level: INFO, format: json }

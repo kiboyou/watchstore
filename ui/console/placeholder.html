@@ -1,0 +1,10 @@
+<!doctype html>
+<!--
+  Page d'attente du front WatchStore, copiée en dist/index.html par ui/console/Dockerfile
+  tant que ui/console/package.json n'existe pas : la pile démarre avant que le front SolidJS soit écrit.
+  Servie par Nginx (conteneur frontend) derrière Traefik sur « / ». Aucun script, aucune donnée.
+-->
+<html lang="fr"><meta charset="utf-8"><title>WatchStore</title>
+<body style="font-family:system-ui;max-width:640px;margin:15vh auto;color:#1f3a52">
+<h1>WatchStore</h1><p>La pile tourne. Le front SolidJS n'est pas encore construit : ajoutez <code>ui/console/package.json</code>.</p>
+<p>Gateway : <code>/v1/...</code> · Contrats : port 8083 · Grafana : port 3000</p></body></html>

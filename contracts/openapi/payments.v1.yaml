@@ -1,0 +1,129 @@
+# Contrat OpenAPI 3.1 du service Paiement (services/payment-service, Python FastAPI) : simulation, ou Stripe en mode test.
+# Routes : /payments (POST encaissement idempotent avec Idempotency-Key, GET ?order_id= pour la réconciliation),
+#          /payments/{payment_id}.
+# Règles : refus CARD_DECLINED_TEST si la carte finit par 0000, AMOUNT_OVER_LIMIT au-delà de PAYMENT_LIMIT_CENTS
+#          (.env.example, 500000 centimes par défaut). Stripe (provider=stripe) si STRIPE_SECRET_KEY est défini et
+#          que stripe_payment_method est fourni ; 503 PAYMENT_PROVIDER_UNAVAILABLE si Stripe est injoignable.
+#          Corps de POST validé contre ChargeRequest : champ manquant ou invalide -> 422 VALIDATION_FAILED.
+#          Chaque paiement produit payment_captured ou payment_refused dans payments.outbox (watchstore.payments.v1,
+#          avec customer_id et card_fingerprint : jobs Spark Streaming KPI, alertes et fraud_detection).
+# Consommé par : services/payment-service/app/schemas/contract_models.py (modèles Pydantic générés, comparés en CI),
+#   ui/console/scripts/gen-api.mjs (src/api/generated/payments.ts), Swagger UI, ci/validate_contracts.py.
+openapi: 3.1.0
+info:
+  title: WatchStore Payments API
+  version: 1.0.0
+  description: |
+    Service Paiement simulé. Règle de démonstration : refus si le montant dépasse
+    PAYMENT_LIMIT_CENTS (variable d'environnement). Une carte se terminant par 0000
+    est toujours refusée, ce qui permet de déclencher la Saga à la demande.
+    Avec STRIPE_SECRET_KEY (clé de test) et un stripe_payment_method, le paiement passe par Stripe en mode test.
+servers:
+  - url: http://localhost:8080/v1
+security:
+  - bearerAuth: []
+paths:
+  /payments:
+    get:
+      summary: Paiements d'une commande (utilisé par la réconciliation des commandes)
+      description: "Rôles : admin, service_account (scope payments:charge). Les analystes n'ont pas accès aux paiements."
+      parameters:
+        - { name: order_id, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK (liste vide si aucun paiement)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Payment' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { description: order_id absent ou invalide, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    post:
+      summary: Encaisser une commande (idempotent)
+      description: |
+        Rôles : service_account (svc-orders, scope payments:charge), admin.
+        Un seul paiement par Idempotency-Key : un rejeu, ou une requête simultanée avec la même clé, reçoit le
+        paiement déjà enregistré (200 s'il est capturé, 402 s'il est refusé) sans second appel au prestataire.
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChargeRequest' }
+      responses:
+        '201': { description: Encaissé, content: { application/json: { schema: { $ref: '#/components/schemas/Payment' } } } }
+        '402': { description: Refusé (refusal_reason renseigné), content: { application/json: { schema: { $ref: '#/components/schemas/Payment' } } } }
+        '200': { description: 'Rejeu : même résultat qu''au premier appel', content: { application/json: { schema: { $ref: '#/components/schemas/Payment' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422':
+          description: VALIDATION_FAILED (champ obligatoire manquant ou invalide) ; rien n'est enregistré
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '503':
+          description: PAYMENT_PROVIDER_UNAVAILABLE (Stripe injoignable) ; rien n'est débité ni enregistré, la même clé peut être réessayée
+          headers: { Retry-After: { schema: { type: integer } } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  /payments/{payment_id}:
+    get:
+      summary: Lire un paiement
+      description: "Rôles : admin, service_account (scope payments:charge). Les analystes n'ont pas accès aux paiements."
+      parameters: [ { name: payment_id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Payment' } } } }
+        '404': { description: 'Inconnu (code NOT_FOUND)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { description: payment_id n'est pas un UUID, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  responses:
+    Unauthorized:
+      description: Jeton absent ou invalide
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: Rôle ou scope insuffisant
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  schemas:
+    Error:
+      type: object
+      required: [code, message, trace_id]
+      properties:
+        code: { type: string, example: NOT_FOUND }
+        message: { type: string }
+        trace_id: { type: string }
+    ChargeRequest:
+      type: object
+      required: [order_id, amount_cents, method]
+      properties:
+        order_id: { type: string, format: uuid }
+        amount_cents: { type: integer, minimum: 1 }
+        currency: { type: string, default: EUR }
+        method: { type: string, enum: [card, paypal, transfer] }
+        card_last4: { type: string, pattern: '^[0-9]{4}$' }
+        customer_id: { type: string, format: uuid, description: Client payeur (règles de fraude par client) }
+        card_fingerprint:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: Empreinte SHA-256 de la carte ; remplacée par l'empreinte Stripe quand Stripe en fournit une
+        stripe_payment_method:
+          type: string
+          pattern: '^pm_[A-Za-z0-9_]{1,250}$'
+          description: Payment method Stripe (mode test) ; utilisé seulement si STRIPE_SECRET_KEY est défini
+    Payment:
+      type: object
+      properties:
+        payment_id: { type: string, format: uuid }
+        order_id: { type: string, format: uuid }
+        amount_cents: { type: integer }
+        currency: { type: string, example: EUR }
+        method: { type: string, enum: [card, paypal, transfer] }
+        status: { type: string, enum: [authorized, captured, refused, refunded] }
+        refusal_reason: { type: [string, 'null'], example: AMOUNT_OVER_LIMIT }
+        provider: { type: string, enum: [simulation, stripe], description: Prestataire qui a traité le paiement }
+        created_at: { type: string, format: date-time }

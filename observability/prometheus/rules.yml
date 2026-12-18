@@ -1,0 +1,54 @@
+# observability/prometheus/rules.yml : règles d'enregistrement et d'alerte, chargées par rule_files de prometheus.yml
+# (toutes les 5 s ; 2 s pour le groupe disponibilite). service:error_ratio:5m est lue par le service Dashboard (/v1/platform/health).
+# Alertes : ServiceDown, ServiceErrorRateHigh, KafkaConsumerLagHigh, LogPipelineStalled, BatchJobNotSucceeded.
+# Statut « dégradé » (ADR-015). Seuils de départ repris du sujet, à ajuster après mesure.
+# Pas d'Alertmanager : aucune notification n'est envoyée. Les alertes se lisent dans Prometheus
+# (http://localhost:${PROMETHEUS_PORT}/alerts) et dans Grafana (Alerting > Alert rules, règles de la
+# source de données Prometheus), ainsi que par la requête ALERTS{alertstate="firing"}.
+groups:
+  # Disponibilité évaluée toutes les 2 s : panne vers alerte < 10 s (cible admin), mesurée par make alert-delay.
+  - name: disponibilite
+    interval: 2s
+    rules:
+      # Deux cas : service qui ne répond plus (up == 0, processus gelé) ; conteneur arrêté, dont la cible disparaît
+      # de la découverte Docker (vu dans la dernière heure, absent maintenant). Sans le second, un arrêt n'alerte jamais.
+      - alert: ServiceDown
+        expr: |
+          up{job=~"watchstore|pushgateway"} == 0
+          or (group by (job, service) (max_over_time(up{job="watchstore"}[1h])) unless on (service) up{job="watchstore"})
+        for: 4s
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.service }} ne répond plus" }
+  - name: watchstore
+    rules:
+      - record: service:error_ratio:5m      # lue par le service Dashboard pour le statut OK / dégradé ; « or ... * 0 » : 0 sans aucune 5xx (sinon série absente)
+        expr: (sum by (instance, service) (rate(http_requests_total{status=~"5.."}[5m])) or sum by (instance, service) (rate(http_requests_total[5m])) * 0) / clamp_min(sum by (instance, service) (rate(http_requests_total[5m])), 1e-9)
+      - alert: ServiceErrorRateHigh
+        expr: sum by (service) (rate(http_requests_total{status=~"5.."}[5m])) / clamp_min(sum by (service) (rate(http_requests_total[5m])), 1e-9) > 0.01
+        for: 2m
+        labels: { severity: warning }
+        annotations: { summary: "Taux d'erreur supérieur à 1 % sur {{ $labels.service }}" }
+      - alert: KafkaConsumerLagHigh
+        expr: sum by (consumergroup, topic) (kafka_consumergroup_lag) > 1000
+        for: 1m
+        labels: { severity: warning }
+        annotations: { summary: "Lag supérieur à 1000 messages pour {{ $labels.consumergroup }}" }
+      # Chaîne de logs : Fluent Bit absent ou muet, ou envoi vers Loki qui n'avance plus (docs/logging.md).
+      # Métriques de Fluent Bit (port 2020, /api/v1/metrics/prometheus) : entrée forward.0, sortie loki.0.
+      - alert: LogPipelineStalled
+        expr: |
+          up{job="watchstore", service="fluent-bit"} == 0
+          or absent(up{job="watchstore", service="fluent-bit"})
+          or (sum(rate(fluentbit_input_records_total[5m])) > 0
+              and sum(rate(fluentbit_output_proc_records_total{name=~"loki.*"}[5m])) == 0)
+          or sum(rate(fluentbit_output_retries_failed_total{name=~"loki.*"}[5m])) > 0
+        for: 2m
+        labels: { severity: warning }
+        annotations: { summary: "Les logs n'arrivent plus dans Loki (Fluent Bit arrêté, muet ou en échec d'envoi)" }
+      # Jobs batch du lake : dernier succès poussé vers la Pushgateway il y a plus de 26 h (cron quotidien + marge).
+      # Un job jamais réussi depuis le démarrage de la Pushgateway (pas de persistance) n'a pas de série : pas d'alerte.
+      - alert: BatchJobNotSucceeded
+        expr: time() - max by (job_name) (watchstore_batch_last_success_timestamp_seconds) > 26 * 3600
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Job batch {{ $labels.job_name }} sans succès depuis plus de 26 h" }

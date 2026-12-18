@@ -1,0 +1,25 @@
+# Collecte des logs de TOUS les conteneurs (pilote Docker « fluentd ») et stockage. Toujours démarré.
+# fluent-bit : écoute en forward sur FLUENT_BIT_PORT (24224, publié car c'est le démon Docker de la machine qui
+#   envoie les logs), configuration observability/fluent-bit/ (parse JSON ou regex, normalise, masque) ; sorties : Loki
+#   pour tout, Kafka watchstore.audit.v1 pour category=audit (si le profil stream tourne).
+# loki : stockage des logs (observability/loki/loki.yml, rétention LOKI_RETENTION = 168h), volume lokidata ;
+#   lu par le service Logs (recherche) et Grafana. Aucun port publié.
+# Ces deux conteneurs n'utilisent pas le pilote fluentd eux-mêmes : pas de boucle.
+services:
+  fluent-bit:
+    image: fluent/fluent-bit:${FLUENT_BIT_VERSION}
+    restart: unless-stopped
+    command: ["/fluent-bit/bin/fluent-bit", "-c", "/fluent-bit/etc/fluent-bit.conf"]
+    ports: ["${BIND_ADDRESS}:${FLUENT_BIT_PORT}:24224"]
+    volumes: ["./observability/fluent-bit:/fluent-bit/etc:ro"]
+    labels: { prometheus.scrape: "true", prometheus.port: "2020", prometheus.path: "/api/v1/metrics/prometheus" }
+
+  loki:
+    image: grafana/loki:${LOKI_VERSION}
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/loki.yml", "-config.expand-env=true"]
+    environment: { LOKI_RETENTION: "${LOKI_RETENTION}" }
+    volumes: ["./observability/loki/loki.yml:/etc/loki/loki.yml:ro", "lokidata:/loki"]
+
+volumes:
+  lokidata:

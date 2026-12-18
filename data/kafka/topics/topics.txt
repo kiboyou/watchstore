@@ -1,0 +1,17 @@
+# data/kafka/topics/topics.txt : liste de TOUS les topics Kafka (création automatique désactivée sur le broker),
+# lue par create-topics.sh (conteneur kafka-init). Colonnes séparées par des espaces.
+# Nommage : watchstore.<domaine>.v1 ; <topic>.dlq = messages illisibles rejetés par les jobs Spark Streaming (requêtes dlq_*).
+# nom                         partitions  options (--config ...)
+# Une ligne par topic. Ajouter un topic = ajouter une ligne, puis : docker compose run --rm kafka-init
+watchstore.clickstream.v1       6   retention.ms=604800000
+watchstore.orders.v1            3   retention.ms=2592000000
+watchstore.payments.v1          3   retention.ms=2592000000
+watchstore.inventory.v1         3   retention.ms=2592000000
+watchstore.shipments.v1         3   retention.ms=2592000000
+watchstore.catalog.v1           1   cleanup.policy=compact
+watchstore.alerts.v1            1   retention.ms=604800000
+watchstore.audit.v1             1   retention.ms=2592000000
+watchstore.clickstream.v1.dlq   1   retention.ms=2592000000
+watchstore.orders.v1.dlq        1   retention.ms=2592000000
+watchstore.payments.v1.dlq      1   retention.ms=2592000000
+watchstore.inventory.v1.dlq     1   retention.ms=2592000000

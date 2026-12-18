@@ -1,0 +1,6 @@
+# Routage du service catalog : routes déclarées par attributs #[Route] dans src/Controller/.
+# Résultat : POST /v1/catalog/graphql (GraphQLController), GET /healthz et GET /metrics (OpsController).
+# Seul le préfixe /v1/catalog est publié par Traefik (labels de services/catalog-service/compose.yaml).
+controllers:
+  resource: { path: ../src/Controller/, namespace: App\Controller }
+  type: attribute

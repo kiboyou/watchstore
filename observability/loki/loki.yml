@@ -1,0 +1,23 @@
+# observability/loki/loki.yml : configuration de Loki, stockage des logs (conteneur loki, toujours démarré,
+# observability/logging.compose.yaml). Monté en lecture seule sur /etc/loki/loki.yml ; données dans le volume lokidata (/loki).
+# Entrée : lignes poussées par Fluent Bit sur http://loki:3100. Lecteurs : Grafana (source Loki) et le service Logs.
+# Mono-instance sans authentification (auth_enabled: false), index TSDB et morceaux sur disque local.
+# Rétention : ${LOKI_RETENTION} vient du .env (-config.expand-env=true), appliquée par le compacteur.
+# max_query_length 25h : le service Logs interroge au plus 24 h.
+auth_enabled: false
+server: { http_listen_port: 3100 }
+common:
+  path_prefix: /loki
+  replication_factor: 1
+  ring: { kvstore: { store: inmemory } }
+  storage: { filesystem: { chunks_directory: /loki/chunks, rules_directory: /loki/rules } }
+schema_config:
+  configs:
+    - { from: 2026-01-01, store: tsdb, object_store: filesystem, schema: v13, index: { prefix: index_, period: 24h } }
+limits_config:
+  retention_period: ${LOKI_RETENTION}
+  max_query_length: 25h
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true
+  delete_request_store: filesystem

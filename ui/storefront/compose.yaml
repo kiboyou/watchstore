@@ -1,0 +1,27 @@
+# Boutique en ligne (SolidJS) servie par Nginx sur son propre port. /api est relayé vers le service shop ;
+# la console d'exploitation (frontend, port de la gateway) reste totalement séparée.
+# Inclus par le compose.yaml racine (project_directory: .) : contexte de build = racine du dépôt,
+# image construite par ui/storefront/Dockerfile (Node pour compiler, Nginx pour servir). Profil : socle (make up).
+# Exposition : port publié ${BIND_ADDRESS}:${STOREFRONT_PORT:-8090} -> 80 du conteneur, SANS Traefik ; Nginx relaie
+# /api/ vers http://shop:8000 (réseau Docker). Démarre après shop (service_started). Logs : pilote fluentd -> Fluent Bit.
+x-logging: &logging
+  driver: fluentd
+  options: { fluentd-address: "localhost:${FLUENT_BIT_PORT:-24224}", fluentd-async: "true", tag: "docker.{{.Name}}" }
+
+services:
+  storefront:
+    build:
+      context: .
+      dockerfile: ui/storefront/Dockerfile
+      args: { NODE_VERSION: "${NODE_VERSION}", NGINX_VERSION: "${NGINX_VERSION}" }
+    image: watchstore/storefront:dev
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      shop: { condition: service_started }
+    environment:
+      # Origine des photos MinIO vue du navigateur, autorisée par la CSP de Nginx (même hôte que MEDIA_PUBLIC_ENDPOINT)
+      MINIO_PUBLIC_ORIGIN: http://localhost:${MINIO_API_PORT:-9000}
+    ports: ["${BIND_ADDRESS}:${STOREFRONT_PORT:-8090}:80"]
+    labels:
+      watchstore.language: typescript

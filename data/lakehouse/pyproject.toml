@@ -1,0 +1,15 @@
+# Projet Python du lakehouse WatchStore (volet 2) : jobs PySpark + Delta Lake sur MinIO.
+# Dépendances d'exécution : pyspark 3.5.2, delta-spark 3.2.0, pyyaml, prometheus-client (Pushgateway).
+# Extra « dev » : pytest, ruff, chispa. pythonpath = « . » : les tests importent « from jobs import quality ».
+# En production, l'image data/spark installe ses propres paquets (ce fichier sert aux tests et à la CI :
+# ruff check lake && cd lake && pytest -q). Règles ruff communes : ruff.toml à la racine.
+[project]
+name = "watchstore-lake"
+version = "1.0.0"
+description = "Volet 2 : lakehouse Delta sur MinIO, transformations PySpark (raw > staging > curated > consumption)"
+requires-python = ">=3.11"
+dependencies = ["pyspark==3.5.2", "delta-spark==3.2.0", "pyyaml>=6", "prometheus-client>=0.20"]
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6", "chispa>=0.10"]
+[tool.pytest.ini_options]
+pythonpath = ["."]

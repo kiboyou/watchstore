@@ -1,0 +1,32 @@
+{
+  "name": "watchstore-postgres-outbox",
+  "config": {
+    "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+    "plugin.name": "pgoutput",
+    "publication.name": "watchstore_outbox",
+    "publication.autocreate.mode": "disabled",
+    "slot.name": "watchstore_outbox_slot",
+    "database.hostname": "postgres",
+    "database.port": "5432",
+    "database.user": "svc_cdc",
+    "database.password": "${file:/run/secrets/connect.properties:CDC_DB_PWD}",
+    "database.dbname": "watchstore",
+    "topic.prefix": "cdc",
+    "table.include.list": "orders.outbox,inventory.outbox,payments.outbox",
+    "tombstones.on.delete": "false",
+    "transforms": "outbox",
+    "transforms.outbox.type": "io.debezium.transforms.outbox.EventRouter",
+    "transforms.outbox.table.field.event.id": "event_id",
+    "transforms.outbox.table.field.event.key": "aggregate_id",
+    "transforms.outbox.table.field.event.type": "event_type",
+    "transforms.outbox.table.field.event.payload": "payload",
+    "transforms.outbox.table.expand.json.payload": "true",
+    "transforms.outbox.table.fields.additional.placement": "event_type:header:event_type,event_id:header:event_id",
+    "transforms.outbox.route.by.field": "aggregate_type",
+    "transforms.outbox.route.topic.replacement": "watchstore.${routedByValue}.v1",
+    "key.converter": "org.apache.kafka.connect.storage.StringConverter",
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "value.converter.schemas.enable": "false",
+    "producer.override.enable.idempotence": "true"
+  }
+}
